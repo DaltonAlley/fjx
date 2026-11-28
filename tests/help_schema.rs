@@ -37,7 +37,7 @@ fn concise_root_preserves_version_and_api_contract() {
     assert!(root.starts_with(concat!(
         "fjx ",
         env!("CARGO_PKG_VERSION"),
-        " - a small Forgejo client\n"
+        " - a Forgejo CLI for people, scripts and agents\n"
     )));
     assert!(root.contains("fjx api PATH"));
     assert!(root.len() < 1200);

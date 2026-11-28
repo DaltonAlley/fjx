@@ -1391,7 +1391,7 @@ pub(crate) fn render(path: &[String]) -> Result<Outcome, Error> {
         text.push_str(concat!(
             "fjx ",
             env!("CARGO_PKG_VERSION"),
-            " - a small Forgejo client\n"
+            " - a Forgejo CLI for people, scripts and agents\n"
         ));
         text.push_str("\nUsage: fjx COMMAND [ACTION] [OPTIONS]\nCommands: auth, repo, org, team, issue, board, pr, run, release, label, milestone, branch, workflow, webhook, mcp\n  fjx api PATH\n  fjx help [COMMAND [ACTION]]\n  fjx schema [COMMAND [ACTION]] --json\n  fjx --version\n\nExit codes: 0 success, 1 unsuccessful work, 2 usage, 3 context/auth,\n4 network/TLS/timeout, 5 Forgejo HTTP, 6 safety, 7 incompatible data,\n8 local file/VCS, 130 interrupted\n");
     } else if commands.len() == 1 && !(path.len() == 1 && GROUPS.contains(&path[0].as_str())) {

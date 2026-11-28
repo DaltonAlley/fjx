@@ -52,7 +52,12 @@ credentials or repository context.
 
 Explicit `--host` and `-R` override their `FJX_HOST` and `FJX_REPO` environment
 counterparts. Missing context can be inferred from repository remotes; the saved
-default host is a final host fallback. An SSH remote selects the saved login
+default host is a final host fallback. Remotes are read in order: `origin`,
+`upstream`, then the rest by name. Without an environment token, a command that
+needs a token takes the first remote whose host has a saved login. An explicit
+host takes the repository from the first remote on that host. With no such
+remote, `origin`, then `upstream`, then a single remote of another name is used,
+as before. An SSH remote selects the saved login
 with that DNS name, then the saved login that records the SSH host as an alias.
 Only saved logins are candidates, one alias names one login, and an HTTPS remote
 is never rewritten, so a remote cannot direct a saved token to a new host. An

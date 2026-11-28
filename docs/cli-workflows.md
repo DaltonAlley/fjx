@@ -261,9 +261,13 @@ the authorization on the forge.
 
 Common flags may go before or after command words: `--host URL`, `-R OWNER/REPO`, `--json`, `--dry-run`, and `--yes`. `FJX_HOST`, `FJX_REPO`, `FJX_TOKEN`, and `FORGEJO_TOKEN` provide non-interactive context. `FJX_CONFIG` selects the token store.
 
-Without `--host` or `FJX_HOST`, the host comes from the repository's remote. An
-SSH remote selects the saved login whose DNS name is the remote's SSH host. When
-that host is an alias from your SSH configuration, such as
+Without `--host` or `FJX_HOST`, the host comes from the repository's remote:
+`origin`, then `upstream`, then the other remotes by name. A command that needs
+a token skips a remote whose host has no saved login when another remote's host
+has one, so a mirror `origin` on another host needs no flags. `FJX_TOKEN` and
+`FORGEJO_TOKEN` turn this off. With `--host` and no `-R`, the repository comes
+from a remote on that host when there is one. An SSH remote selects the saved
+login whose DNS name is the remote's SSH host. When that host is an alias from your SSH configuration, such as
 `ssh://git@forge-ssh:2222/owner/repo.git`, record it once on the login it stands
 for: `fjx auth add-ssh-alias forge-ssh --host https://forgejo.example`. An alias
 needs an existing saved login, names one host, applies only to SSH remotes, and

@@ -192,7 +192,7 @@ const BOARD_RESULT: &[&str] = &[
 const SSH_ALIAS_RESULT: &[&str] = &["kind", "action", "ok", "host", "ssh_alias"];
 const BOARD_FLAG: &str =
     "--board TITLE | --board-id ID (default: the repository's only open board)";
-const CREATED_URL: &str = "plain output also writes the new URL alone on one stderr line after a successful create; --json and --dry-run keep stderr empty";
+const CREATED_URL: &str = "plain output after a successful create is only the new URL on one line; --json keeps the full record";
 const API_INCLUDE: &str = "--include writes each response's status line and headers to stderr as it arrives, then a blank line, including for HTTP errors and for every page with --paginate; names are lowercase, values use the plain-output encoding, Set-Cookie is dropped; --include is not valid with --dry-run";
 const PAGING: &str = "--page N (default 1), --all, --limit N (default 30)";
 const BODY: &str = "--body TEXT | --body-file PATH|-";
@@ -1444,7 +1444,7 @@ pub(crate) fn render(path: &[String]) -> Result<Outcome, Error> {
             text.push_str("Hooks reporting every event require a replacement: the API hides Send everything mode, whose edits can lose CI/package subscriptions. Explicit all-event selections are indistinguishable and also refused, including dry runs.\n");
         }
         if matches!(command.name, "issue create" | "pr create") {
-            writeln!(text, "Stderr: {CREATED_URL}.").map_err(format_error)?;
+            writeln!(text, "Stdout: {CREATED_URL}.").map_err(format_error)?;
         }
         if command.name == "pr merge" {
             text.push_str("Safety: --match-head guards the expected head SHA; --auto requests server-side automatic merge.\n");

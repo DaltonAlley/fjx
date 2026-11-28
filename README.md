@@ -17,9 +17,9 @@ Gitea (checked with 28.2.0).
 
 ## Preview
 
-Real output from this repository's Forgejo server:
+Sample data in fjx's real output formats:
 
-![fjx showing a pull request, its checks, and selected JSON fields](docs/images/preview.png)
+![fjx demo: issue list, JSON output, pr create, run watch, pr merge and release create in a terminal](docs/images/fjx-demo.gif)
 
 ## Install (recommended)
 

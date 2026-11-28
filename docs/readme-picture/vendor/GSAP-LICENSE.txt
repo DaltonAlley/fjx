@@ -1,0 +1,4 @@
+GSAP 3.15.1 (gsap.min.js), copied unchanged from the gsap npm package.
+Copyright 2026, GreenSock. All rights reserved.
+Licensed under the GSAP Standard "no charge" license:
+https://gsap.com/standard-license

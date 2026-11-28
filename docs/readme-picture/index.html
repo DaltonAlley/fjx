@@ -1,0 +1,464 @@
+<!doctype html>
+<!--
+  fjx README picture (HyperFrames: HTML + GSAP).
+  Output is sample data (acme/app on forgejo.example) in fjx 0.6.0's real plain and JSON formats.
+  Re-render on NixOS from the repo root (output tabs are shown as aligned columns):
+  nix shell nixpkgs#nodejs_22 nixpkgs#ffmpeg nixpkgs#chromium -c sh -c 'unset LD_LIBRARY_PATH;
+    export HYPERFRAMES_BROWSER_PATH=$(command -v chromium) HYPERFRAMES_CHROME_SANDBOX=0 HYPERFRAMES_NO_TELEMETRY=1;
+    npx --yes hyperframes@0.9.104 render docs/readme-picture --format gif --fps 15 -o docs/images/fjx-demo.gif'
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1280, height=520" />
+    <title>fjx demo</title>
+    <script src="vendor/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "JetBrains Mono";
+        font-weight: 400;
+        font-style: normal;
+        src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+      }
+      :root {
+        --ground: #0a0b0d;
+        --window: #111317;
+        --bar: #15171c;
+        --edge: #23262d;
+        --text: #d5d8de;
+        --bright: #f3f4f6;
+        --dim: #7f8590;
+        --faint: #3a3e47;
+        --orange: #ff6600;
+        --green: #3fb950;
+        --lh: 33px;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1280px;
+        height: 520px;
+        overflow: hidden;
+        background: var(--ground);
+      }
+      #root {
+        position: relative;
+        width: 1280px;
+        height: 520px;
+        background: radial-gradient(ellipse 900px 480px at 50% 42%, #14161b 0%, var(--ground) 100%);
+        font-family: "JetBrains Mono", monospace;
+        color: var(--text);
+      }
+      #scene {
+        position: absolute;
+        inset: 0;
+      }
+      .window {
+        position: absolute;
+        left: 24px;
+        top: 34px;
+        width: 1232px;
+        height: 380px;
+        background: var(--window);
+        border: 1px solid var(--edge);
+        border-radius: 12px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
+      }
+      .bar {
+        position: relative;
+        height: 40px;
+        background: var(--bar);
+        border-bottom: 1px solid var(--edge);
+      }
+      .lights {
+        position: absolute;
+        left: 18px;
+        top: 14px;
+        display: flex;
+        gap: 8px;
+      }
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--faint);
+      }
+      .bar .name {
+        position: absolute;
+        inset: 0;
+        text-align: center;
+        line-height: 40px;
+        font-size: 17px;
+        color: var(--dim);
+      }
+      /* Long rows do not wrap; they fade out over the last 8% of the terminal body. */
+      .view {
+        position: absolute;
+        left: 28px;
+        right: 28px;
+        top: 61px;
+        height: calc(var(--lh) * 9);
+        overflow: hidden;
+        font-size: 24px;
+        line-height: var(--lh);
+        white-space: pre;
+        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+        mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+      }
+      #content {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+      }
+      .line {
+        position: relative;
+        height: var(--lh);
+      }
+      .ps {
+        color: var(--orange);
+      }
+      .cmd {
+        display: inline-block;
+        overflow: hidden;
+        vertical-align: top;
+        height: var(--lh);
+        color: var(--bright);
+      }
+      .cur {
+        display: inline-block;
+        vertical-align: top;
+        width: 1ch;
+        height: 27px;
+        margin-top: 3px;
+        background: #c9ccd3;
+      }
+      .line > .cur.wait {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      .b {
+        color: var(--bright);
+      }
+      .d {
+        color: var(--dim);
+      }
+      .g {
+        color: var(--green);
+      }
+      .o {
+        color: var(--orange);
+      }
+      .footer {
+        position: absolute;
+        left: 26px;
+        right: 26px;
+        top: 448px;
+        height: 26px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 19px;
+        white-space: pre;
+      }
+      .steps {
+        display: flex;
+        gap: 28px;
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #80868f;
+      }
+      .step i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--faint);
+      }
+      .tag {
+        color: var(--dim);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="fjx-demo"
+      data-start="0"
+      data-duration="21.5"
+      data-width="1280"
+      data-height="520"
+    >
+      <div id="scene">
+        <div class="window">
+          <div class="bar">
+            <div class="lights"><i></i><i></i><i></i></div>
+            <div class="name">fjx</div>
+          </div>
+          <div class="view">
+            <div id="content" data-layout-ignore></div>
+          </div>
+        </div>
+        <div class="footer">
+          <div class="steps" id="steps"></div>
+          <div class="tag"><span class="b">fjx</span> · a small Forgejo client for people and scripts</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (() => {
+        // Sample data. Each row follows fjx 0.6.0's plain output exactly (tab separated fields);
+        // table() shows the tabs as columns two spaces apart. The JSON line is fjx's compact JSON.
+        const URL = "https://forgejo.example/acme/app";
+        const DOTS = ["issues", "prs", "runs", "releases"];
+        const STEPS = [
+          {
+            dot: 0,
+            cmd: "fjx issue list --label bug",
+            out: [
+              `41\topen\tUpload timeout\tjonas\t${URL}/issues/41`,
+              `39\topen\tLogin loop\tpriya\t${URL}/issues/39`,
+              `36\topen\tStale avatar cache\tsam\t${URL}/issues/36`,
+            ],
+            cell: (text, row, col) => (col === 0 ? (row === 0 ? "o" : "d") : col === 1 ? "g" : col === 2 ? "b" : "d"),
+            weight: 3.0,
+          },
+          {
+            dot: 0,
+            cmd: "fjx issue list --label bug --json --fields number,title",
+            json: [
+              '[{"number":41,"title":"Upload timeout"},{"number":39,"title":"Login loop"},{"number":36,"title":"Stale avatar cache"}]',
+            ],
+            weight: 2.3,
+          },
+          {
+            dot: 1,
+            cmd: 'fjx pr create --head fix-upload-timeout --title "Fix upload timeout"',
+            // Line 1 is stdout; line 2 is the new URL that plain mode also writes to stderr.
+            out: [`58\topen\tFix upload timeout\tmira\t${URL}/pulls/58`, `${URL}/pulls/58`],
+            cell: (text, row, col) =>
+              row === 1 ? "" : col === 0 ? "o" : col === 1 ? "g" : col === 2 ? "b" : "d",
+            weight: 2.0,
+          },
+          {
+            dot: 2,
+            cmd: "fjx run watch 412",
+            out: [`412\tcompleted\tsuccess\tFix upload timeout\t${URL}/actions/runs/97`],
+            cell: (text, row, col) => (col === 2 ? "g" : col === 3 ? "b" : "d"),
+            wait: 0.9,
+            weight: 1.8,
+          },
+          {
+            dot: 1,
+            cmd: "fjx pr merge 58 --yes",
+            out: ["pr.merge\t58\tok"],
+            cell: (text, row, col) => (col === 1 ? "o" : col === 2 ? "g" : "b"),
+            weight: 1.5,
+          },
+          {
+            dot: 3,
+            cmd: 'fjx release create --tag v1.4.0 --title "app 1.4.0" --target main',
+            out: [`23\tv1.4.0\tapp 1.4.0\tfalse\tfalse\t${URL}/releases/tag/v1.4.0`],
+            cell: (text, row, col) => (col === 1 ? "o" : col === 2 ? "b" : "d"),
+            weight: 2.0,
+          },
+        ];
+
+        // Align tab separated rows into columns, two spaces apart.
+        function table(rows, cell) {
+          const cells = rows.map((r) => r.split("\t"));
+          const widths = [];
+          for (const r of cells) {
+            r.forEach((c, i) => {
+              if (i < r.length - 1) widths[i] = Math.max(widths[i] || 0, c.length);
+            });
+          }
+          return cells.map((r, row) => {
+            const segs = [];
+            r.forEach((c, col) => {
+              segs.push([c, cell(c, row, col)]);
+              if (col < r.length - 1) segs.push([" ".repeat(widths[col] - c.length + 2), ""]);
+            });
+            return segs;
+          });
+        }
+
+        // Compact JSON: keys and punctuation dim, values in the normal text colour.
+        function jsonLine(text) {
+          const re = /("(?:[^"\\]|\\.)*")(?=:)|([[\]{}:,])|("(?:[^"\\]|\\.)*"|[^"[\]{}:,]+)/g;
+          const segs = [];
+          for (const m of text.matchAll(re)) segs.push([m[0], m[3] === undefined ? "d" : ""]);
+          if (segs.map((s) => s[0]).join("") !== text) throw new Error("json tokens lost text");
+          return segs;
+        }
+
+        function el(tag, cls, text) {
+          const e = document.createElement(tag);
+          if (cls) e.className = cls;
+          if (text !== undefined) e.textContent = text;
+          return e;
+        }
+
+        const content = document.getElementById("content");
+        const dots = DOTS.map((name) => {
+          const d = el("div", "step");
+          const dot = el("i");
+          d.append(dot, el("span", "", name));
+          document.getElementById("steps").append(d);
+          return { label: d, dot };
+        });
+
+        // The transcript is a cycle: release, issues | json, pr, run, merge, release, issues.
+        // Frame 0 shows the end of the cycle, so the first and last frames match.
+        let count = 0;
+        function line(group) {
+          const l = el("div", "line");
+          group.append(l);
+          return { el: l, index: count++ };
+        }
+        function prompt(group, cmd) {
+          const p = line(group);
+          p.el.append(el("span", "ps", "$ "));
+          p.text = el("span", "cmd", cmd);
+          p.cur = el("span", "cur");
+          p.el.append(p.text, p.cur);
+          p.cmd = cmd;
+          return p;
+        }
+        function block(stepIndex) {
+          const s = STEPS[stepIndex];
+          const group = el("div", "group");
+          content.append(group);
+          const start = count;
+          const p = prompt(group, s.cmd);
+          const rows = s.json ? s.json.map(jsonLine) : table(s.out, s.cell);
+          const outs = rows.map((segs) => {
+            const o = line(group);
+            for (const [text, cls] of segs) o.el.append(el("span", cls, text));
+            return o;
+          });
+          if (s.wait) {
+            outs[0].wait = el("span", "cur wait");
+            outs[0].el.append(outs[0].wait);
+          }
+          line(group);
+          return { s, group, start, prompt: p, outs };
+        }
+
+        const lead = [block(5), block(0)];
+        const play = [1, 2, 3, 4, 5, 0].map(block);
+        const tail = el("div", "group");
+        content.append(tail);
+        const end = prompt(tail, "");
+
+        // Timeline. Every change is a set or tween at a fixed time, so any frame can be seeked.
+        const D = 21.5;
+        const LH = 33;
+        const CHAR = 0.022;
+        const ROW = 0.05;
+        const ENTER = 0.12;
+        const SCROLL = 0.37;
+        const FADE = 0.12;
+        const ON = "#f3f4f6";
+        const OFF = "#80868f";
+        const tl = gsap.timeline({ paused: true });
+
+        const work = play.reduce(
+          (sum, b) => sum + SCROLL + b.prompt.cmd.length * CHAR + ENTER + (b.s.wait || 0) + b.outs.length * ROW + 0.05,
+          0
+        );
+        const scale = (D - work) / play.reduce((sum, b) => sum + b.s.weight, 0);
+        const hold = (b) => b.s.weight * scale;
+
+        // Starting state: lead blocks shown, the release block dimmed, issues active.
+        lead.forEach((b) => gsap.set(b.prompt.cur, { opacity: 0 }));
+        gsap.set(lead[0].group, { opacity: 0.45 });
+        play.forEach((b) => {
+          gsap.set(b.prompt.text, { width: "0ch" });
+          gsap.set(b.prompt.cur, { opacity: 0 });
+          gsap.set([b.prompt.el, ...b.outs.map((o) => o.el)], { opacity: 0 });
+          b.outs.forEach((o) => o.wait && gsap.set(o.wait, { opacity: 0 }));
+        });
+        gsap.set(play[0].prompt.el, { opacity: 1 });
+        gsap.set(play[0].prompt.cur, { opacity: 1 });
+        gsap.set(end.el, { opacity: 0 });
+        gsap.set(end.cur, { opacity: 0 });
+        gsap.set(dots[0].dot, { backgroundColor: "#ff6600" });
+        gsap.set(dots[0].label, { color: ON });
+
+        // The cursor blinks on a 1 s clock. D ends half way through an "on" half second,
+        // so the cursor stays lit across the loop point and frame 0 equals the last frame.
+        const phase = (at) => Math.floor(at / 0.5 + 1e-6) % 2 === 0;
+        function blink(cur, from, to) {
+          tl.set(cur, { opacity: phase(from) ? 1 : 0 }, from);
+          for (let at = Math.ceil(from / 0.5 + 1e-6) * 0.5; at < to - 1e-6; at += 0.5) {
+            tl.set(cur, { opacity: phase(at) ? 1 : 0 }, at);
+          }
+        }
+        let active = 0;
+        function activate(i, at) {
+          if (i === active) return;
+          [active, i].forEach((j) => {
+            tl.to(dots[j].dot, { backgroundColor: j === i ? "#ff6600" : "#3a3e47", duration: 0.25 }, at);
+            tl.to(dots[j].label, { color: j === i ? ON : OFF, duration: 0.25 }, at);
+          });
+          active = i;
+        }
+
+        const first = hold(play[play.length - 1]) / 2;
+        blink(play[0].prompt.cur, 0, first);
+        let t = first;
+        let older = lead[0];
+        let previous = lead[1];
+        play.forEach((b, k) => {
+          // New command: drop the older block, dim the previous one, scroll it to the top.
+          // The older block is gone before the scroll starts, so no output shows without its command.
+          tl.to(older.group, { opacity: 0, duration: FADE }, t);
+          tl.to(previous.group, { opacity: 0.45, duration: SCROLL }, t);
+          tl.to(content, { y: -previous.start * LH, duration: SCROLL - FADE, ease: "power2.inOut" }, t + FADE);
+          activate(b.s.dot, t);
+          tl.set(b.prompt.cur, { opacity: 1 }, t);
+          t += SCROLL;
+          const n = b.prompt.cmd.length;
+          tl.fromTo(b.prompt.text, { width: "0ch" }, { width: n + "ch", duration: n * CHAR, ease: "steps(" + n + ")" }, t);
+          t += n * CHAR + ENTER;
+          tl.set(b.prompt.cur, { opacity: 0 }, t);
+          if (b.s.wait) {
+            const w = b.outs[0].wait;
+            tl.set(b.outs[0].el, { opacity: 1 }, t);
+            tl.set(w, { opacity: 1 }, t);
+            t += b.s.wait;
+            tl.set(w, { opacity: 0 }, t);
+            [...b.outs[0].el.children].forEach((c) => c !== w && gsap.set(c, { opacity: 0 }));
+            [...b.outs[0].el.children].forEach((c) => c !== w && tl.set(c, { opacity: 1 }, t));
+          }
+          b.outs.forEach((o) => {
+            tl.set(o.el, { opacity: 1 }, t);
+            t += ROW;
+          });
+          t += 0.05;
+          const next = k + 1 < play.length ? play[k + 1].prompt : end;
+          tl.set(next.el, { opacity: 1 }, t);
+          const until = k + 1 < play.length ? t + hold(b) : D;
+          blink(next.cur, t, until);
+          t = until;
+          older = previous;
+          previous = b;
+        });
+        tl.set({}, {}, D);
+
+        window.__timelines = window.__timelines || {};
+        window.__timelines["fjx-demo"] = tl;
+        tl.seek(0);
+      })();
+    </script>
+  </body>
+</html>

@@ -5,9 +5,24 @@ pub(crate) struct Error {
     code: u8,
     message: String,
     status: Option<u16>,
+    transport: bool,
 }
 
 impl Error {
+    /// A connection or read failure. Only watch loops retry it, and only for
+    /// GET requests.
+    pub(crate) fn transport(message: impl Into<String>) -> Self {
+        Self {
+            transport: true,
+            ..Self::network(message)
+        }
+    }
+
+    /// A connection error or HTTP 502, 503 or 504.
+    pub(crate) const fn is_transient(&self) -> bool {
+        self.transport || matches!(self.status, Some(502..=504))
+    }
+
     pub(crate) fn usage(message: impl Into<String>) -> Self {
         Self::new(2, message)
     }
@@ -58,6 +73,7 @@ impl Error {
             code,
             message: message.into(),
             status: None,
+            transport: false,
         }
     }
 }

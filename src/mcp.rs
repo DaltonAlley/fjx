@@ -445,7 +445,10 @@ fn tool_args(name: &str, value: Value, host: &str) -> Result<Args, Error> {
         "pull_request_comments" => Command::Pull(PullArgs::Comments { number, paging }),
         "pull_request_reviews" => Command::Pull(PullArgs::Reviews { number, paging }),
         "pull_request_files" => Command::Pull(PullArgs::Files { number, paging }),
-        "pull_request_checks" => Command::Pull(PullArgs::Checks { number }),
+        "pull_request_checks" => Command::Pull(PullArgs::Checks {
+            number,
+            watch: None,
+        }),
         "action_run_list" => Command::Run(RunArgs::List {
             paging,
             filters: crate::args::RunFilters::default(),

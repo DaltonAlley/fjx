@@ -6,6 +6,7 @@ pub(crate) mod issue;
 pub(crate) mod label;
 pub(crate) mod milestone;
 pub(crate) mod org;
+pub(crate) mod poll;
 pub(crate) mod pull;
 pub(crate) mod release;
 pub(crate) mod repo;

@@ -3,10 +3,11 @@ use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
 
-use crate::args::{Args, BodySource, MetadataArgs, PageArgs, PullArgs, ReviewEvent};
+use crate::args::{Args, BodySource, ChecksWatch, MetadataArgs, PageArgs, PullArgs, ReviewEvent};
 use crate::error::Error;
 use crate::output::{Outcome, plain_field};
 
+use super::poll::poll_until;
 use super::typed::{
     MAX_ITEMS, RepoClient, collect_arrays, encode_path, read_body, reject_read_flags, reject_yes,
 };
@@ -384,6 +385,9 @@ struct StatusRecord {
     state: &'static str,
     description: Option<String>,
     target_url: Option<String>,
+    /// The state as Forgejo sent it, before normalization.
+    #[serde(skip)]
+    source_state: String,
 }
 
 #[allow(
@@ -445,7 +449,7 @@ pub(crate) fn run(common: &Args, args: &PullArgs) -> Result<Outcome, Error> {
             metadata,
         ),
         PullArgs::Diff { number } => diff(common, *number),
-        PullArgs::Checks { number } => checks(common, *number),
+        PullArgs::Checks { number, watch } => checks(common, *number, watch.as_ref()),
         PullArgs::Comment { number, body } => comment(common, *number, body),
         PullArgs::Review {
             number,
@@ -612,13 +616,26 @@ fn diff(common: &Args, number: u64) -> Result<Outcome, Error> {
     }
 }
 
-fn checks(common: &Args, number: u64) -> Result<Outcome, Error> {
+fn checks(common: &Args, number: u64, watch: Option<&ChecksWatch>) -> Result<Outcome, Error> {
     reject_read_flags(common, "pr checks")?;
     let repo = RepoClient::resolve(common)?;
+    let record = match watch {
+        None => read_checks(&repo, &read_head(&repo, number)?)?,
+        Some(watch) => watch_checks(&repo, number, watch)?,
+    };
+    render_checks(common.json, &record)
+}
+
+fn read_head(repo: &RepoClient, number: u64) -> Result<String, Error> {
     let pull_path = repo.path(&format!("pulls/{number}"));
     let (pull, _) = repo.get::<PullResponse>(&pull_path, "pull request")?;
-    let path = repo.path(&format!("commits/{}/status", encode_path(&pull.head.sha)));
-    let mut combined = collect_statuses(&repo, &path)?;
+    Ok(pull.head.sha)
+}
+
+/// Reads the commit statuses of the PR head. The record's SHA is `head`.
+fn read_checks(repo: &RepoClient, head: &str) -> Result<ChecksRecord, Error> {
+    let path = repo.path(&format!("commits/{}/status", encode_path(head)));
+    let mut combined = collect_statuses(repo, &path)?;
     // Forgejo returns a zero-valued CombinedStatus when no statuses exist.
     // Bind only that empty response to the SHA used in the request; it remains
     // unknown, never a successful check result.
@@ -627,9 +644,9 @@ fn checks(common: &Args, number: u64) -> Result<Outcome, Error> {
         && combined.total_count == Some(0)
         && combined.statuses.as_ref().is_none_or(Vec::is_empty)
     {
-        combined.sha.clone_from(&pull.head.sha);
+        head.clone_into(&mut combined.sha);
     }
-    if combined.sha != pull.head.sha {
+    if combined.sha != head {
         return Err(Error::data(
             "combined status SHA does not match pull request head",
         ));
@@ -649,16 +666,105 @@ fn checks(common: &Args, number: u64) -> Result<Outcome, Error> {
             state: normalize_check(&status.status),
             description: status.description,
             target_url: status.target_url,
+            source_state: status.status,
         })
         .collect();
-    let record = ChecksRecord {
+    Ok(ChecksRecord {
         kind: "checks",
         sha: combined.sha,
         state,
         statuses,
-    };
-    let outcome = if common.json {
-        Outcome::json(&record)?
+    })
+}
+
+/// Polls until every check of the PR head has finished (with `--fail-fast`,
+/// until one has failed). Fails with exit 7 when the head changes, checked
+/// again after the checks finish: a push sets the old head's statuses to
+/// failure in the same second.
+fn watch_checks(
+    repo: &RepoClient,
+    number: u64,
+    watch: &ChecksWatch,
+) -> Result<ChecksRecord, Error> {
+    let mut head: Option<String> = None;
+    let mut reported = None;
+    let finished = poll_until(watch.poll, watch.wait, || {
+        let now = read_head(repo, number)?;
+        let first = head.get_or_insert_with(|| now.clone());
+        if now != *first {
+            return Err(head_changed(number, first, &now));
+        }
+        let record = read_checks(repo, &now)?;
+        if let Some(status) = record
+            .statuses
+            .iter()
+            .find(|status| !known_check(&status.source_state))
+        {
+            return Err(Error::data(format!(
+                "check {} has unknown state {}",
+                plain_field(&status.context),
+                plain_field(&status.source_state)
+            )));
+        }
+        reported = Some(!record.statuses.is_empty());
+        let failed = watch.fail_fast
+            && record
+                .statuses
+                .iter()
+                .any(|status| status.state == "failure");
+        let done = !record.statuses.is_empty()
+            && record
+                .statuses
+                .iter()
+                .all(|status| status.state != "pending");
+        if !(failed || done) {
+            return Ok(None);
+        }
+        let last = read_head(repo, number)?;
+        if last != *first {
+            return Err(head_changed(number, first, &last));
+        }
+        Ok(Some(record))
+    })?;
+    finished.ok_or_else(|| {
+        let sha = plain_field(head.as_deref().unwrap_or_default());
+        Error::network(match reported {
+            Some(false) => format!(
+                "timed out waiting {} seconds for checks of pull request {number}: no checks reported for {sha}",
+                watch.wait
+            ),
+            Some(true) => format!(
+                "timed out waiting {} seconds for checks of pull request {number} at {sha}",
+                watch.wait
+            ),
+            None => format!(
+                "timed out waiting {} seconds for checks of pull request {number}",
+                watch.wait
+            ),
+        })
+    })
+}
+
+fn head_changed(number: u64, from: &str, to: &str) -> Error {
+    Error::data(format!(
+        "pull request {number} head changed from {} to {} during the wait",
+        plain_field(from),
+        plain_field(to)
+    ))
+}
+
+/// Commit status states that Forgejo 17 documents. A watch stops on any
+/// other state rather than guess whether it is finished.
+fn known_check(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "success" | "failure" | "error" | "pending" | "skipped" | "warning"
+    )
+}
+
+fn render_checks(json: bool, record: &ChecksRecord) -> Result<Outcome, Error> {
+    let outcome = if json {
+        Outcome::json(record)?
     } else {
         let mut text = format!("{}\t{}\n", plain_field(&record.sha), record.state);
         for status in &record.statuses {
@@ -674,7 +780,7 @@ fn checks(common: &Args, number: u64) -> Result<Outcome, Error> {
         }
         Outcome::text(text)
     };
-    Ok(if state == "success" {
+    Ok(if record.state == "success" {
         outcome
     } else {
         outcome.with_code(1)

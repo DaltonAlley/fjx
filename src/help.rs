@@ -194,6 +194,7 @@ const BOARD_FLAG: &str =
     "--board TITLE | --board-id ID (default: the repository's only open board)";
 const CREATED_URL: &str = "plain output after a successful create is only the new URL on one line; --json keeps the full record";
 const API_INCLUDE: &str = "--include writes each response's status line and headers to stderr as it arrives, then a blank line, including for HTTP errors and for every page with --paginate; names are lowercase, values use the plain-output encoding, Set-Cookie is dropped; --include is not valid with --dry-run";
+const RUN_LOGS: &str = "needs Forgejo 16 or newer; ID is the global run ID from run list; plain output is one `==> NAME (job ID, STATUS)` header line per job, then its raw log; a job that did not run has no log (`: no log` on its header, null in JSON); a running job's log is partial and a note goes to stderr; exits 0 when the logs print, also for a failed run";
 const PAGING: &str = "--page N (default 1), --all, --limit N (default 30)";
 const BODY: &str = "--body TEXT | --body-file PATH|-";
 const METADATA: &str = "--label NAME, --label-id ID, --assignee NAME (repeatable), --milestone NAME | --milestone-id ID";
@@ -292,8 +293,8 @@ impl CommandMeta {
             | "pr diff" | "pr checks" | "pr review" | "pr merge" | "board remove" => &["number"],
             "pr review-comments" => &["number", "review_id"],
             "team view" | "team edit" | "team delete" | "team members" | "team repos"
-            | "run view" | "run watch" | "webhook view" | "webhook edit" | "webhook delete"
-            | "webhook test" => &["id"],
+            | "run view" | "run watch" | "run logs" | "webhook view" | "webhook edit"
+            | "webhook delete" | "webhook test" => &["id"],
             "release view" => &["tag"],
             "release upload" => &["release_id", "path"],
             "branch delete" => &["name"],
@@ -339,6 +340,10 @@ impl CommandMeta {
         }
         self.argument_constraints(&mut arguments);
         self.board_and_alias_constraints(&mut arguments);
+        if self.name == "run logs" {
+            arguments.mutually_exclusive.push(&["--job", "--failed"]);
+            arguments.constraints.push(RUN_LOGS);
+        }
         arguments
     }
 
@@ -1115,6 +1120,19 @@ static COMMANDS: &[CommandMeta] = &[
         false
     ),
     command!(
+        "run logs",
+        "fjx run logs ID",
+        [
+            "--job NAME|ID (one job; repeated names print every match), --failed (only jobs with status failure)"
+        ],
+        "fjx run logs 42 --failed",
+        &[
+            "kind", "run_id", "job_id", "name", "status", "attempt", "html_url", "log"
+        ],
+        false,
+        false
+    ),
+    command!(
         "release list",
         "fjx release list",
         [PAGING],
@@ -1451,6 +1469,9 @@ pub(crate) fn render(path: &[String]) -> Result<Outcome, Error> {
         if matches!(command.name, "issue create" | "pr create") {
             writeln!(text, "Stdout: {CREATED_URL}.").map_err(format_error)?;
         }
+        if command.name == "run logs" {
+            writeln!(text, "Logs: {RUN_LOGS}.").map_err(format_error)?;
+        }
         if command.name == "pr merge" {
             text.push_str("Safety: --match-head guards the expected head SHA; --auto requests server-side automatic merge.\n");
         }
@@ -1561,6 +1582,7 @@ pub(crate) fn output_fields(command: &crate::args::Command) -> Option<&'static [
                 RunArgs::List { .. } => "list",
                 RunArgs::View { .. } => "view",
                 RunArgs::Watch { .. } => "watch",
+                RunArgs::Logs { .. } => "logs",
             },
         ),
         Command::Release(args) => (

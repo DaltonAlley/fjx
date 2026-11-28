@@ -1,16 +1,35 @@
 # fjx
 
-`fjx` is a small Forgejo command-line client for people and scripts. It is one
-synchronous binary with stable output, private token storage, and HTTP requests
-that never follow redirects.
+`fjx` runs Forgejo from the terminal: issues, pull requests, CI runs and
+releases. It is one binary with stable output for scripts and agents, a dry run
+for every write, and private token storage.
 
-- Manage issues, pull requests, reviews, checks and merges.
-- Watch action runs, dispatch workflows, and publish releases and assets.
+**For people**
+
+- Review, check and merge pull requests. Triage issues and move cards on Gitea
+  project boards.
+- Watch a CI run until it ends, dispatch workflows, and publish releases with
+  assets.
 - Manage labels, milestones, branches, webhooks, organizations and teams.
-- Move issue cards on Gitea project boards.
-- Read output as tab-separated text, readable views, or JSON with chosen fields.
-- Preview every write with `--dry-run`. Use `fjx api` for any other endpoint.
-- Serve read-only tools to local AI agents over MCP (`fjx mcp serve`).
+- Inside a clone, fjx reads the host and repository from the Git or jj remote.
+
+**For scripts**
+
+- Plain output has one record per line and tab-separated fields. `--json`
+  prints the full record; `--fields` keeps only the fields you name.
+- Exit codes have fixed meanings. For example, `pr checks` and `run watch` exit
+  0 only on success. Errors go to stderr and leave stdout empty.
+- `--dry-run` prints the request and sends nothing. Merges and deletes also need
+  `--yes`. Writes are never retried, and redirects are never followed.
+- `fjx api PATH` calls any endpoint that has no command.
+
+**For agents**
+
+- `fjx help COMMAND` and `fjx schema COMMAND --json` need no token, repository
+  or network. The schema lists flags, output fields, and whether a command
+  writes.
+- `fjx mcp serve` is a read-only MCP server over stdio that uses your fjx login.
+  `fjx mcp config` prints the entry for your MCP client.
 
 fjx is tested against Forgejo 15.0.7 and 17.0 API data. Board commands need
 Gitea (checked with 28.2.0).
@@ -65,26 +84,23 @@ without installing, run `cargo build --locked --release` and use
 
 ```sh
 fjx auth login --host https://forgejo.example
-fjx repo view -R owner/repo
-fjx issue list -R owner/repo --all --json --fields number,title,state
+fjx issue list -R owner/repo --json --fields number,title,state
 fjx pr checks -R owner/repo 12
 fjx issue create -R owner/repo --title "Bug" --body-file report.md --dry-run
+fjx schema pr merge --json
 ```
 
-`auth login` opens the browser for OAuth. No app registration is needed on a
-standard Forgejo or Gitea server. For a token instead, use
-`fjx auth login --with-token`, or set `FJX_TOKEN` or `FORGEJO_TOKEN`.
-Inside a clone, fjx reads the host and repository from the Git or jj remote, so
-`--host` and `-R` are optional. `fjx auth setup-git` lets Git and `jj` use the
-same login.
+`auth login` opens the browser. No app registration is needed on a standard
+Forgejo or Gitea server. To paste a token instead, use
+`fjx auth login --with-token`. In CI, set `FJX_TOKEN` or `FORGEJO_TOKEN`.
+`fjx auth setup-git` lets Git and jj use the same login.
 
-Run `fjx help`, `fjx help COMMAND`, or `fjx COMMAND ACTION --help` for flags and
-examples. Help works offline.
+Run `fjx help` or `fjx help COMMAND` for flags and examples.
 
 ## Documentation
 
 - [CLI workflows and reference](docs/cli-workflows.md): login, commands, safety
-  rules, output contracts, organizations, webhooks, boards and MCP
+  rules, output format, boards and MCP
 - [Architecture](docs/architecture.md)
 - [Release maintenance](docs/releasing.md) and [repository maintenance](docs/repository-maintenance.md)
 - [Benchmarks](docs/benchmarks.md)
@@ -93,8 +109,8 @@ examples. Help works offline.
 ## Development and releases
 
 Use Rust 1.97.1 and [just](https://github.com/casey/just). Tests also need Git,
-Bash and `script` (util-linux). They run against local fixtures and need no
-Forgejo account.
+Bash and `script` (util-linux). They use local fixtures and need no Forgejo
+account.
 
 ```sh
 just check        # build and tests (GitHub CI gate)
@@ -106,6 +122,6 @@ just              # list all commands
 `tar`, `gzip`, `zip`, `unzip` and `file`. On Linux with Nix,
 [shell.nix](shell.nix) provides all tools: `nix-shell --run 'just check-full'`.
 
-A version increase merged to `main` makes Forgejo CI build, check and publish
-a release for all six targets. A separate workflow copies it to GitHub. See
+When a version increase merges to `main`, Forgejo CI builds and publishes the
+release for all six targets, then copies it to GitHub. See
 [release maintenance](docs/releasing.md).

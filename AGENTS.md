@@ -1,5 +1,5 @@
 # fjx contributor notes
 
-Core promise: a small synchronous single-binary Forgejo client for people and scripts, with stable output and safe authentication and HTTP behavior.
+Core promise: a synchronous single-binary Forgejo CLI for people, scripts and agents, with stable output and safe authentication and HTTP behavior.
 
 Forgejo: https://dyad.tail77425.ts.net/forgejo/dalton/fjx

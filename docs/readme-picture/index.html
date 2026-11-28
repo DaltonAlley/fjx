@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   fjx README picture (HyperFrames: HTML + GSAP).
-  Output is sample data (acme/app on forgejo.example) in fjx 0.6.0's real plain and JSON formats.
+  Output is sample data (acme/app on forgejo.example) in fjx's real plain and JSON formats.
   Re-render on NixOS from the repo root (output tabs are shown as aligned columns):
   nix shell nixpkgs#nodejs_22 nixpkgs#ffmpeg nixpkgs#chromium -c sh -c 'unset LD_LIBRARY_PATH;
     export HYPERFRAMES_BROWSER_PATH=$(command -v chromium) HYPERFRAMES_CHROME_SANDBOX=0 HYPERFRAMES_NO_TELEMETRY=1;
@@ -242,10 +242,9 @@
           {
             dot: 1,
             cmd: 'fjx pr create --head fix-upload-timeout --title "Fix upload timeout"',
-            // Line 1 is stdout; line 2 is the new URL that plain mode also writes to stderr.
-            out: [`58\topen\tFix upload timeout\tmira\t${URL}/pulls/58`, `${URL}/pulls/58`],
-            cell: (text, row, col) =>
-              row === 1 ? "" : col === 0 ? "o" : col === 1 ? "g" : col === 2 ? "b" : "d",
+            // Plain mode prints only the new URL.
+            out: [`${URL}/pulls/58`],
+            cell: () => "",
             weight: 2.0,
           },
           {

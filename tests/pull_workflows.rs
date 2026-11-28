@@ -728,7 +728,7 @@ fn api_errors_include_bounded_sanitized_forgejo_message() {
 }
 
 #[test]
-fn create_prints_the_new_url_alone_on_stderr_only_in_plain_mode() {
+fn create_prints_only_the_new_url_in_plain_mode() {
     let args = [
         "pr", "create", "--head", "feature", "--title", "change", "--base", "main",
     ];
@@ -740,16 +740,22 @@ fn create_prints_the_new_url_alone_on_stderr_only_in_plain_mode() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(handle.join().unwrap()[0].starts_with("POST /api/v1/repos/owner/repo/pulls "));
-    // Stdout keeps the five-field record; stderr adds only the URL line.
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(stdout.lines().count(), 1);
-    assert_eq!(stdout.trim_end().split('\t').count(), 5);
-    assert!(stdout.ends_with("\thttps://forge.example/dalton/monolith/pulls/8\n"));
     assert_eq!(
-        output.stderr,
+        output.stdout,
         b"https://forge.example/dalton/monolith/pulls/8\n"
     );
+    assert!(output.stderr.is_empty());
 
+    let mut hostile = pull();
+    hostile["html_url"] = serde_json::json!("https://forge.example/x\n\u{1b}[2J");
+    let (host, handle) = server(vec![hostile.to_string()]);
+    let output = run(&host, &args, None);
+    handle.join().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"https://forge.example/x\\n\\u{1B}[2J\n");
+    assert!(output.stderr.is_empty());
+
+    // --json keeps the full record: the same one pr view prints.
     let (host, handle) = server(vec![pull().to_string()]);
     let mut json = args.to_vec();
     json.push("--json");
@@ -757,8 +763,26 @@ fn create_prints_the_new_url_alone_on_stderr_only_in_plain_mode() {
     handle.join().unwrap();
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
+    let (host, handle) = server(vec![pull().to_string()]);
+    let view = run(&host, &["pr", "view", "8", "--json"], None);
+    handle.join().unwrap();
+    assert!(view.status.success());
+    assert_eq!(output.stdout, view.stdout);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["number"], 8);
+    assert_eq!(
+        value["html_url"],
+        "https://forge.example/dalton/monolith/pulls/8"
+    );
+
+    let (host, handle) = server(vec![pull().to_string()]);
+    let mut fields = json.clone();
+    fields.extend(["--fields", "number"]);
+    let output = run(&host, &fields, None);
+    handle.join().unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, b"{\"number\":8}\n");
 
     let (host, handle) = server(Vec::new());
     let mut dry_run = args.to_vec();
@@ -767,4 +791,9 @@ fn create_prints_the_new_url_alone_on_stderr_only_in_plain_mode() {
     assert!(handle.join().unwrap().is_empty());
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
+    assert!(
+        !String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("monolith/pulls/8")
+    );
 }

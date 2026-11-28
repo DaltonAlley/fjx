@@ -288,11 +288,13 @@ fn client_integration_commands_and_flags_are_documented() {
     assert!(text(&["auth"]).contains("fjx auth list"));
     assert!(text(&["auth", "list"]).contains("no request"));
     for create in [&["issue", "create"][..], &["pr", "create"]] {
-        assert!(text(create).contains("new URL alone on one stderr line"));
+        assert!(text(create).contains(
+            "Stdout: plain output after a successful create is only the new URL on one line"
+        ));
         assert!(
             schema(create)["commands"][0]["constraints"]
                 .to_string()
-                .contains("stderr")
+                .contains("only the new URL on one line")
         );
     }
 }

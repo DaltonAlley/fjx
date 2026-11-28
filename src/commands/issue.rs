@@ -239,7 +239,7 @@ fn create(
     }
     let value: IssueResponse = repo.write("POST", &path, &payload, "issue")?;
     let url = value.html_url.clone();
-    Ok(render_one(common.json, value)?.with_created_url(common.json, &url))
+    Ok(render_one(common.json, value)?.plain_created_url(common.json, &url))
 }
 
 fn comment(common: &Args, number: u64, source: &crate::args::BodySource) -> Result<Outcome, Error> {

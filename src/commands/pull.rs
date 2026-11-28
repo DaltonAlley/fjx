@@ -591,7 +591,7 @@ fn create(
     }
     let value: PullResponse = repo.write("POST", &path, &payload, "pull request")?;
     let url = value.html_url.clone();
-    Ok(render_one(common.json, value)?.with_created_url(common.json, &url))
+    Ok(render_one(common.json, value)?.plain_created_url(common.json, &url))
 }
 
 fn diff(common: &Args, number: u64) -> Result<Outcome, Error> {

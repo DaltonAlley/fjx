@@ -53,37 +53,71 @@ pub(crate) struct RemoteContext {
     pub(crate) unmatched_ssh_host: Option<String>,
 }
 
+impl RemoteContext {
+    /// An SSH remote with no saved login names only a DNS host, so that name
+    /// is what must match.
+    fn is_on(&self, host: &Host) -> bool {
+        self.host == *host
+            || self
+                .unmatched_ssh_host
+                .as_deref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(host.dns_host()))
+    }
+}
+
+/// Which remote wins when more than one gives a context.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Prefer<'a> {
+    /// The first usable remote in remote order.
+    Order,
+    /// The first remote on this host, which the user named.
+    Host(&'a Host),
+    /// The first remote whose host has a saved login.
+    Login,
+}
+
 pub(crate) fn infer(
     config: &Config,
     matching_repo: Option<&Repo>,
+    prefer: Prefer<'_>,
 ) -> Result<Option<RemoteContext>, Error> {
     let remotes = inspect_remotes()?;
-    infer_from_remotes(&remotes, config, matching_repo)
+    infer_from_remotes(&remotes, config, matching_repo, prefer)
+}
+
+/// `origin`, `upstream`, then the other remotes by name.
+fn in_order(remotes: &BTreeMap<String, String>) -> impl Iterator<Item = &String> {
+    ["origin", "upstream"]
+        .into_iter()
+        .filter_map(|name| remotes.get(name))
+        .chain(
+            remotes
+                .iter()
+                .filter(|(name, _)| !matches!(name.as_str(), "origin" | "upstream"))
+                .map(|(_, url)| url),
+        )
 }
 
 fn infer_from_remotes(
     remotes: &BTreeMap<String, String>,
     config: &Config,
     matching_repo: Option<&Repo>,
+    prefer: Prefer<'_>,
 ) -> Result<Option<RemoteContext>, Error> {
-    if let Some(repo) = matching_repo {
-        for name in ["origin", "upstream"] {
-            if let Some(context) = remotes
-                .get(name)
-                .and_then(|url| parse_remote(url, config).ok())
-                .filter(|context| &context.repo == repo)
-            {
-                return Ok(Some(context));
-            }
-        }
-        return Ok(remotes
-            .iter()
-            .filter(|(name, _)| !matches!(name.as_str(), "origin" | "upstream"))
-            .find_map(|(_, url)| {
-                parse_remote(url, config)
-                    .ok()
-                    .filter(|context| &context.repo == repo)
-            }));
+    let candidates = || {
+        in_order(remotes)
+            .filter_map(|url| parse_remote(url, config).ok())
+            .filter(|context| matching_repo.is_none_or(|repo| &context.repo == repo))
+    };
+    // When no remote is preferred, the result is the same as without a
+    // preference, so checkouts that worked before keep their remote.
+    let preferred = match prefer {
+        Prefer::Order => None,
+        Prefer::Host(host) => candidates().find(|context| context.is_on(host)),
+        Prefer::Login => candidates().find(|context| config.token(&context.host).is_some()),
+    };
+    if preferred.is_some() || matching_repo.is_some() {
+        return Ok(preferred.or_else(|| candidates().next()));
     }
 
     let mut first_error = None;
@@ -273,7 +307,7 @@ fn split_remote_path(path: &str) -> Result<(String, Repo), Error> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Repo, infer_from_remotes, parse_remote};
+    use super::{Prefer, Repo, infer_from_remotes, parse_remote};
     use crate::config::{Config, Token};
     use crate::host::Host;
 
@@ -377,7 +411,7 @@ mod tests {
         ]);
         let repo = Repo::parse("dalton/monolith").unwrap_or_else(|error| panic!("{error}"));
 
-        let inferred = infer_from_remotes(&remotes, &config, Some(&repo))
+        let inferred = infer_from_remotes(&remotes, &config, Some(&repo), Prefer::Order)
             .unwrap_or_else(|error| panic!("{error}"))
             .unwrap_or_else(|| panic!("missing matching remote"));
 
@@ -394,7 +428,7 @@ mod tests {
         )]);
         let repo = Repo::parse("dalton/monolith").unwrap_or_else(|error| panic!("{error}"));
 
-        let inferred = infer_from_remotes(&remotes, &config, Some(&repo))
+        let inferred = infer_from_remotes(&remotes, &config, Some(&repo), Prefer::Order)
             .unwrap_or_else(|error| panic!("{error}"));
 
         assert!(inferred.is_none());
@@ -411,13 +445,154 @@ mod tests {
             ),
         ]);
 
-        let inferred = infer_from_remotes(&remotes, &config, None)
+        let inferred = infer_from_remotes(&remotes, &config, None, Prefer::Order)
             .unwrap_or_else(|error| panic!("{error}"))
             .unwrap_or_else(|| panic!("missing upstream context"));
 
         assert_eq!(inferred.host.as_str(), "https://forge.example");
         assert_eq!(inferred.repo.owner(), "dalton");
         assert_eq!(inferred.repo.name(), "monolith");
+    }
+
+    fn logged_in(value: &str) -> (Host, Config) {
+        let host = Host::parse(value).unwrap_or_else(|error| panic!("{error}"));
+        let mut config = Config::empty();
+        config
+            .login(
+                &host,
+                "user".to_owned(),
+                Token::parse("secret".to_owned()).unwrap_or_else(|error| panic!("{error}")),
+            )
+            .unwrap_or_else(|error| panic!("{error}"));
+        (host, config)
+    }
+
+    fn remotes(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(name, url)| ((*name).to_owned(), (*url).to_owned()))
+            .collect()
+    }
+
+    fn pick(
+        remotes: &BTreeMap<String, String>,
+        config: &Config,
+        repo: Option<&Repo>,
+        prefer: Prefer<'_>,
+    ) -> (String, String) {
+        let context = infer_from_remotes(remotes, config, repo, prefer)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .unwrap_or_else(|| panic!("missing context"));
+        (
+            context.host.as_str().to_owned(),
+            format!("{}/{}", context.repo.owner(), context.repo.name()),
+        )
+    }
+
+    #[test]
+    fn a_remote_with_a_saved_login_wins_over_origin_without_one() {
+        let (host, mut config) = logged_in("https://code.example/forgejo");
+        let checkout = remotes(&[
+            ("origin", "https://github.com/Mirror/fjx.git"),
+            ("upstream", "https://other.example/dalton/fjx"),
+            ("forgejo", "https://code.example/forgejo/dalton/fjx.git"),
+        ]);
+        let found = (host.as_str().to_owned(), "dalton/fjx".to_owned());
+        assert_eq!(pick(&checkout, &config, None, Prefer::Login), found);
+        // Commands that send no token keep the first remote.
+        assert_eq!(
+            pick(&checkout, &config, None, Prefer::Order).0,
+            "https://github.com"
+        );
+        // The same applies when -R names the repository.
+        let repo = Repo::parse("dalton/fjx").unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(pick(&checkout, &config, Some(&repo), Prefer::Login), found);
+
+        // An SSH remote counts through a saved alias, like its host.
+        config
+            .add_ssh_alias(&host, "forge-ssh")
+            .unwrap_or_else(|error| panic!("{error}"));
+        for url in [
+            "ssh://git@forge-ssh:2222/dalton/fjx.git",
+            "git@forge-ssh:dalton/fjx.git",
+            "git@code.example:dalton/fjx.git",
+        ] {
+            let checkout = remotes(&[
+                ("origin", "https://github.com/Mirror/fjx.git"),
+                ("ssh", url),
+            ]);
+            assert_eq!(
+                pick(&checkout, &config, None, Prefer::Login),
+                found,
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn remote_order_decides_between_logins_and_without_any() {
+        let (_, config) = logged_in("https://code.example");
+        let both = remotes(&[
+            ("origin", "https://code.example/dalton/origin"),
+            ("a", "https://code.example/dalton/a"),
+        ]);
+        assert_eq!(pick(&both, &config, None, Prefer::Login).1, "dalton/origin");
+        let others = remotes(&[
+            ("b", "https://code.example/dalton/b"),
+            ("a", "https://code.example/dalton/a"),
+        ]);
+        assert_eq!(pick(&others, &config, None, Prefer::Login).1, "dalton/a");
+
+        // With no login on any remote, origin still wins and gets the error.
+        let none = remotes(&[
+            ("origin", "https://github.com/Mirror/fjx.git"),
+            ("forgejo", "https://other.example/dalton/fjx"),
+        ]);
+        assert_eq!(
+            pick(&none, &config, None, Prefer::Login).0,
+            "https://github.com"
+        );
+        // Two remotes with other names and no login give no context, as before.
+        let unnamed = remotes(&[
+            ("a", "https://other.example/dalton/a"),
+            ("b", "https://other.example/dalton/b"),
+        ]);
+        assert!(
+            infer_from_remotes(&unnamed, &config, None, Prefer::Login)
+                .unwrap_or_else(|error| panic!("{error}"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_named_host_takes_the_path_from_a_remote_on_that_host() {
+        let config = Config::empty();
+        let host =
+            Host::parse("https://code.example/forgejo").unwrap_or_else(|error| panic!("{error}"));
+        for url in [
+            "https://code.example/forgejo/dalton/fjx",
+            "git@code.example:dalton/fjx.git",
+            "ssh://git@code.example:2222/dalton/fjx.git",
+        ] {
+            let checkout = remotes(&[
+                ("origin", "https://github.com/Mirror/fjx.git"),
+                ("forgejo", url),
+            ]);
+            assert_eq!(
+                pick(&checkout, &config, None, Prefer::Host(&host)).1,
+                "dalton/fjx",
+                "{url}"
+            );
+        }
+        // With no remote on that host, origin's path is used as before.
+        let checkout = remotes(&[
+            ("origin", "https://github.com/Mirror/fjx.git"),
+            ("other", "https://other.example/dalton/fjx"),
+        ]);
+        assert_eq!(
+            pick(&checkout, &config, None, Prefer::Host(&host)).1,
+            "Mirror/fjx"
+        );
     }
 
     #[test]

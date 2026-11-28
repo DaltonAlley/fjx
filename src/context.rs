@@ -4,7 +4,7 @@ use crate::args::Args;
 use crate::config::{self, Config, Token};
 use crate::error::Error;
 use crate::host::Host;
-use crate::repo::{self, Repo};
+use crate::repo::{self, Prefer, Repo};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum TokenSource {
@@ -77,7 +77,8 @@ impl Context {
             return Err(Error::context("FJX_HOST is not a valid host URL"));
         }
         let remote = if (need_repo && explicit_repo.is_none()) || explicit_host.is_none() {
-            repo::infer(&config, explicit_repo.as_ref())?
+            let prefer = remote_preference(explicit_host.as_ref(), need_token);
+            repo::infer(&config, explicit_repo.as_ref(), prefer)?
         } else {
             None
         };
@@ -158,6 +159,21 @@ pub(crate) fn saved_token(
         config.save(path)?;
     }
     Ok(config.token(host))
+}
+
+/// Only a command that sends a token skips a remote with no saved login, and
+/// an environment token serves any host.
+fn remote_preference(explicit_host: Option<&Host>, need_token: bool) -> Prefer<'_> {
+    match explicit_host {
+        Some(host) => Prefer::Host(host),
+        None if need_token
+            && env::var_os("FJX_TOKEN").is_none()
+            && env::var_os("FORGEJO_TOKEN").is_none() =>
+        {
+            Prefer::Login
+        }
+        None => Prefer::Order,
+    }
 }
 
 fn env_nonempty(name: &str) -> Option<String> {

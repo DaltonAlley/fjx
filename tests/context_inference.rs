@@ -223,3 +223,100 @@ fn unresolved_host_checks_jj_then_git_and_uses_the_git_remote() {
     assert!(request.starts_with("GET /api/v1/version HTTP/1.1\r\n"));
     fs::remove_dir_all(root).unwrap_or_else(|error| panic!("{error}"));
 }
+
+/// A checkout whose jj remotes are `remotes`, one `NAME URL` per line.
+#[cfg(unix)]
+fn checkout(label: &str, remotes: &str, config: &str) -> (PathBuf, PathBuf) {
+    let root = temp_dir(label);
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap_or_else(|error| panic!("{error}"));
+    write_tool(&bin, "jj", &format!("printf '%s\\n' {remotes}\n"));
+    let path = root.join("hosts.json");
+    fs::write(&path, config).unwrap_or_else(|error| panic!("{error}"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+        .unwrap_or_else(|error| panic!("{error}"));
+    (root, bin)
+}
+
+#[test]
+#[cfg(unix)]
+fn a_remote_with_a_saved_login_wins_over_a_mirror_origin() {
+    for (label, remote, aliases) in [
+        ("login-https", "{host}/dalton/monolith", "[]"),
+        (
+            "login-ssh",
+            "ssh://git@forge-ssh:2222/dalton/monolith.git",
+            r#"["forge-ssh"]"#,
+        ),
+    ] {
+        let (host, server) = serve("[]");
+        let remote = remote.replace("{host}", &host);
+        let (root, bin) = checkout(
+            label,
+            &format!("'origin https://github.com/Mirror/monolith.git' 'forgejo {remote}'"),
+            &format!(
+                r#"{{"version":1,"hosts":{{"{host}":{{"token":"saved-secret","ssh_aliases":{aliases}}}}}}}"#
+            ),
+        );
+
+        let output = command(&root, &bin)
+            .args(["issue", "list", "--json"])
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+
+        assert_success(&output);
+        let request = server.join().unwrap_or_else(|_| panic!("server panicked"));
+        assert!(
+            request.starts_with("GET /api/v1/repos/dalton/monolith/issues?"),
+            "{label}: {request}"
+        );
+        assert!(request.contains("Authorization: token saved-secret\r\n"));
+        fs::remove_dir_all(root).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn origin_still_fails_when_no_remote_has_a_saved_login() {
+    let (root, bin) = checkout(
+        "no-login",
+        "'origin https://github.com/Mirror/monolith.git' 'forgejo https://forge.example/dalton/monolith'",
+        r#"{"version":1,"hosts":{}}"#,
+    );
+
+    let output = command(&root, &bin)
+        .args(["issue", "list"])
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("no token is available for https://github.com"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(root).unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_host_flag_takes_the_repository_from_a_remote_on_that_host() {
+    let (host, server) = serve(include_str!("fixtures/forgejo-15.0.7/repository.json"));
+    let (root, bin) = checkout(
+        "host-path",
+        "'origin https://github.com/Mirror/fjx.git' 'forgejo git@127.0.0.1:dalton/monolith.git'",
+        r#"{"version":1,"hosts":{}}"#,
+    );
+
+    let output = command(&root, &bin)
+        .args(["repo", "view", "--json", "--host", &host])
+        .env("FJX_TOKEN", "test-secret")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    assert_success(&output);
+    let request = server.join().unwrap_or_else(|_| panic!("server panicked"));
+    assert!(request.starts_with("GET /api/v1/repos/dalton/monolith HTTP/1.1\r\n"));
+    fs::remove_dir_all(root).unwrap_or_else(|error| panic!("{error}"));
+}

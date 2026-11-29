@@ -258,15 +258,7 @@ fn command_help_and_schema_skip_context_stdin_and_network() {
         &["pr", "review", "--help"],
         &["schema", "pr", "files", "--json"],
     ] {
-        let result = Command::new(env!("CARGO_BIN_EXE_fjx"))
-            .args(words)
-            .env("FJX_HOST", "not a valid URL")
-            .env("FJX_REPO", "invalid/repo/extra")
-            .env_remove("FJX_TOKEN")
-            .env_remove("FORGEJO_TOKEN")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap_or_else(|error| panic!("{error}"));
+        let result = run_offline(words);
         assert!(
             result.status.success(),
             "{words:?}: {}",
@@ -274,6 +266,46 @@ fn command_help_and_schema_skip_context_stdin_and_network() {
         );
         assert!(result.stderr.is_empty());
         assert!(!result.stdout.is_empty());
+    }
+}
+
+fn run_offline(words: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_fjx"))
+        .args(words)
+        .env("FJX_HOST", "not a valid URL")
+        .env("FJX_REPO", "invalid/repo/extra")
+        .env_remove("FJX_TOKEN")
+        .env_remove("FORGEJO_TOKEN")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+#[test]
+fn bare_command_prints_top_level_help() {
+    let bare = run_offline(&[]);
+    let help = run_offline(&["--help"]);
+    assert_eq!(bare.status.code(), Some(0));
+    assert!(
+        bare.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&bare.stderr)
+    );
+    assert!(!bare.stdout.is_empty());
+    assert_eq!(bare.stdout, help.stdout);
+    // Only the bare command changes: unknown commands, incomplete groups and
+    // flags without a command stay usage errors.
+    for (words, hint) in [
+        (&["nope"][..], "run fjx --help"),
+        (&["issue"], "run fjx issue --help"),
+        (&["--json"], "run fjx --help"),
+        (&["-R", "o/r"], "run fjx --help"),
+    ] {
+        let output = run_offline(words);
+        assert_eq!(output.status.code(), Some(2), "{words:?}");
+        assert!(output.stdout.is_empty(), "{words:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(hint), "{words:?}: {stderr}");
     }
 }
 

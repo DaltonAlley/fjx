@@ -8,6 +8,7 @@ before removing that flag to execute them.
 ## Discover just the command you need
 
 ```text
+fjx
 fjx help issue
 fjx issue create --help
 fjx issue list --state closed --help

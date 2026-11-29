@@ -281,25 +281,48 @@ fn run_offline(words: &[&str]) -> std::process::Output {
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
-#[test]
-fn bare_command_prints_top_level_help() {
-    let bare = run_offline(&[]);
-    let help = run_offline(&["--help"]);
-    assert_eq!(bare.status.code(), Some(0));
+fn assert_prints_help(words: &[&str]) {
+    let bare = run_offline(words);
+    let help = run_offline(&[words, &["--help"]].concat());
+    assert_eq!(bare.status.code(), Some(0), "{words:?}");
+    assert_eq!(help.status.code(), Some(0), "{words:?} --help");
     assert!(
         bare.stderr.is_empty(),
-        "{}",
+        "{words:?}: {}",
         String::from_utf8_lossy(&bare.stderr)
     );
-    assert!(!bare.stdout.is_empty());
-    assert_eq!(bare.stdout, help.stdout);
-    // Only the bare command changes: unknown commands, incomplete groups and
-    // flags without a command stay usage errors.
+    assert!(!bare.stdout.is_empty(), "{words:?}");
+    assert_eq!(bare.stdout, help.stdout, "{words:?}");
+}
+
+#[test]
+fn bare_command_and_bare_groups_print_their_help() {
+    assert_prints_help(&[]);
+    // Every group in the schema, so a new group is covered automatically.
+    let root = schema(&[]);
+    let groups: BTreeSet<_> = root["commands"]
+        .as_array()
+        .unwrap_or_else(|| panic!("commands array"))
+        .iter()
+        .filter_map(|command| command["name"].as_str()?.split_once(' '))
+        .map(|(group, _)| group)
+        .collect();
+    assert!(
+        groups.contains("issue") && groups.contains("mcp"),
+        "{groups:?}"
+    );
+    for group in groups {
+        assert_prints_help(&[group]);
+    }
+    // Only a bare group changes: unknown commands and actions, flags without
+    // a command, a group with flags, and `api` without PATH stay usage errors.
     for (words, hint) in [
         (&["nope"][..], "run fjx --help"),
-        (&["issue"], "run fjx issue --help"),
+        (&["issue", "nope"], "run fjx issue --help"),
+        (&["issue", "--json"], "run fjx issue --help"),
         (&["--json"], "run fjx --help"),
         (&["-R", "o/r"], "run fjx --help"),
+        (&["api"], "run fjx api --help"),
     ] {
         let output = run_offline(words);
         assert_eq!(output.status.code(), Some(2), "{words:?}");

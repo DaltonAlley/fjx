@@ -9,7 +9,7 @@ before removing that flag to execute them.
 
 ```text
 fjx
-fjx help issue
+fjx issue
 fjx issue create --help
 fjx issue list --state closed --help
 fjx schema pr review --json

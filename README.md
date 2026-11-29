@@ -8,8 +8,8 @@ for every write, and private token storage.
 
 - Review, check and merge pull requests. Triage issues and move cards on Gitea
   project boards.
-- Watch a CI run until it ends, dispatch workflows, and publish releases with
-  assets.
+- Wait for a CI run, or for all checks of a pull request, to finish. Dispatch
+  workflows, and publish releases with assets.
 - Manage labels, milestones, branches, webhooks, organizations and teams.
 - Inside a clone, fjx reads the host and repository from the Git or jj remote.
 
@@ -85,7 +85,7 @@ without installing, run `cargo build --locked --release` and use
 ```sh
 fjx auth login --host https://forgejo.example
 fjx issue list -R owner/repo --json --fields number,title,state
-fjx pr checks -R owner/repo 12
+fjx pr checks -R owner/repo 12 --watch
 fjx issue create -R owner/repo --title "Bug" --body-file report.md --dry-run
 fjx schema pr merge --json
 ```

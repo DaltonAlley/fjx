@@ -222,6 +222,31 @@ response and reports the requested head's SHA, `state: "unknown"`, and
 does not establish that checks passed. Nonempty mismatched SHAs and blank SHAs
 with a state or statuses still fail as incompatible data.
 
+To wait for CI on a PR, use `--watch`:
+
+```text
+fjx pr checks 42 --watch --poll 5 --wait 600
+fjx pr checks 42 --watch --fail-fast --json
+```
+
+The watch reads the PR head and its commit statuses every `--poll` seconds
+(default 5), for at most `--wait` seconds (default 600). The checks are finished
+when at least one status exists and none is pending. No statuses means wait,
+not success. A `warning` status is finished. `--fail-fast` stops at the first
+failed check. When the checks finish, fjx reads the head once more and then
+prints the same output as `pr checks`, once. Nothing is printed during the wait.
+
+| Exit | Meaning |
+|---|---|
+| 0 | All checks passed. |
+| 1 | The checks finished and not all passed. |
+| 4 | The wait time ended. Stdout is empty; stderr says if no checks were reported for the SHA. |
+| 7 | The PR head changed during the wait, or a status has a state fjx does not know. |
+
+A push to the PR cancels the old head's run and sets its statuses to `failure`;
+the head check stops the watch with exit 7 instead of a false failure.
+`--poll`, `--wait` and `--fail-fast` need `--watch` (exit 2 without it).
+
 ## Sign in and choose a host
 
 Login opens the default browser and also prints an authorization link. Approve
@@ -310,6 +335,7 @@ fjx board move -R owner/repo 12 "In Progress"
 fjx board remove -R owner/repo 12 --dry-run
 fjx pr create -R owner/repo --head feature --title "Change"
 fjx pr checks -R owner/repo 12 --json
+fjx pr checks -R owner/repo 12 --watch --fail-fast
 fjx run watch -R owner/repo 42 --poll 5 --wait 600
 fjx release list -R owner/repo --all
 fjx release view -R owner/repo v1.2.3 --json
@@ -461,6 +487,8 @@ Typed commands cover the organization and team workflows above; issue list, view
 Every typed write accepts `--dry-run`, which validates local inputs and prints the planned request without sending it. Pull-request merge, branch/webhook delete, organization/team deletes and access removals, and raw DELETE require `--yes`, including for a dry run; other typed writes reject `--yes`. Read commands reject both write-safety flags.
 
 `pr checks` exits 1 unless the combined state is `success`, and rejects a combined state that its child statuses contradict or a response SHA different from the requested PR head. As in Forgejo, `success` allows `skipped` jobs but needs at least one successful check. When every check is skipped, the state is `skipped` and the exit code is 1. Forgejo's empty combined-status response (blank SHA/state, zero total, no statuses) reports the requested head with state `unknown`, an empty status list, and exit 1. This means no checks have been reported; it does not establish that checks passed. `pr merge --match-head SHA --yes` sends a server-side expected-head precondition; `--auto` requests server-side merge when checks succeed. `run watch` buffers output until the run ends: it emits one final record, exits 0 only for success, and exits 1 for every other conclusion. A timeout or poll error leaves stdout empty.
+
+`run watch` and `pr checks --watch` share one poll loop. It only reads. Up to 3 consecutive transient errors (connection errors, HTTP 502, 503 or 504) are retried at the next poll; a 4th in a row ends the watch with that error. Retries do not extend `--wait`. Other errors end the watch at once. Writes are never retried.
 
 Issue/PR metadata names may need paginated read requests, including during dry-run. Edits validate and resolve the entire plan before writes, but multiple writes are not atomic. A later failure reports completed requests on stderr and leaves stdout empty. Assignee additions/removals use read-modify-write and can race concurrent changes. See [safety of multi-step edits](#safety-of-multi-step-edits) before using multi-step edits in automation.
 

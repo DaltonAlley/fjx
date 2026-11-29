@@ -468,6 +468,9 @@ impl CommandMeta {
                 .constraints
                 .push("--sort is forwarded to Forgejo; accepted values depend on the server"),
             "issue create" | "pr create" => arguments.constraints.push(CREATED_URL),
+            "pr checks" => arguments
+                .constraints
+                .push("--poll, --wait and --fail-fast require --watch"),
             _ => {}
         }
     }
@@ -1027,8 +1030,8 @@ static COMMANDS: &[CommandMeta] = &[
     command!(
         "pr checks",
         "fjx pr checks NUMBER",
-        [],
-        "fjx pr checks 12 --json",
+        ["--watch, --poll SECONDS (default 5), --wait SECONDS (default 600), --fail-fast"],
+        "fjx pr checks 12 --watch --json",
         &["kind", "sha", "state", "statuses"],
         false,
         false
@@ -1378,6 +1381,8 @@ fn board_help(name: &str, text: &mut String) {
         "board move" => text.push_str("NUMBER is an issue or pull-request number. COLUMN is a column title, matched exactly and then ignoring case; --board matches a board title the same way. An issue without a card is added to the board; a card already on it moves. Reads the board, its columns and the issue first, including in dry runs.\n"),
         "board remove" => text.push_str("Removes the card and keeps the issue; board move adds it again. Reads each column to find the card, including in dry runs.\n"),
         "issue create" => text.push_str("--board and --board-id resolve the board before creating the issue and send its ID as projects. A forge without that field would ignore it, so fjx refuses a forge without a board API. Place the card with board move.\n"),
+        "pr checks" => text.push_str("Exits 0 only when the combined state is success. --watch polls the PR head's statuses until at least one exists and none is pending (--fail-fast: until one fails), then prints the same output once. Watch exit codes: 0 passed, 1 finished but not all passed, 4 wait time ended (stdout empty), 7 PR head changed or unknown status state. Up to 3 consecutive connection errors or HTTP 502/503/504 are retried at the next poll.\n"),
+        "run watch" => text.push_str("Exits 0 only for success and 1 for any other conclusion; 4 when the wait time ends, with stdout empty. Up to 3 consecutive connection errors or HTTP 502/503/504 are retried at the next poll.\n"),
         "auth list" => text.push_str("Lists every saved login from the token file, in host order. It makes no request and does not check tokens; use auth status for that. user is null (empty in plain output) when the file has no user name for the login. Plain output: HOST USER DEFAULT ALIASES, with ALIASES comma-separated.\n"),
         "auth add-ssh-alias" => text.push_str("Makes repository remotes whose SSH host is ALIAS (for example a Host entry in ~/.ssh/config) resolve to the saved login for --host. Remotes that name the host's own DNS name need no alias. The alias is saved with the login, kept across auth login, and removed by auth logout; auth status --json lists it. The remote's repository path is used as given.\n"),
         _ => {}

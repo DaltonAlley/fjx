@@ -1,6 +1,4 @@
 use std::fmt::Write;
-use std::thread;
-use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +6,7 @@ use crate::args::{Args, PageArgs, RunArgs, RunFilters};
 use crate::error::Error;
 use crate::output::{Outcome, plain_field};
 
+use super::poll::poll_until;
 use super::typed::{AdvertisedTotal, MAX_ITEMS, RepoClient, encode_path, reject_read_flags};
 
 #[derive(Deserialize)]
@@ -159,31 +158,16 @@ fn view(common: &Args, id: u64) -> Result<Outcome, Error> {
 fn watch(common: &Args, id: u64, poll: u64, wait: u64) -> Result<Outcome, Error> {
     reject_read_flags(common, "run watch")?;
     let repo = RepoClient::resolve(common)?;
-    let start = Instant::now();
-    let deadline = Duration::from_secs(wait);
-    let mut first = true;
-    loop {
-        if !first && start.elapsed() >= deadline {
-            return Err(Error::network(format!(
-                "timed out waiting {wait} seconds for action run {id}"
-            )));
-        }
-        first = false;
+    let finished = poll_until(poll, wait, || {
         let record = RunRecord::from_response(get_run(&repo, id)?);
-        if let Some(code) = record.terminal_code() {
-            return render(common.json, &record, code);
-        }
-        let elapsed = start.elapsed();
-        if elapsed >= deadline {
-            return Err(Error::network(format!(
-                "timed out waiting {wait} seconds for action run {id}"
-            )));
-        }
-        let remaining = deadline
-            .checked_sub(elapsed)
-            .ok_or_else(|| Error::network("action run wait deadline passed"))?;
-        thread::sleep(Duration::from_secs(poll).min(remaining));
-    }
+        Ok(record.terminal_code().map(|code| (record, code)))
+    })?;
+    let (record, code) = finished.ok_or_else(|| {
+        Error::network(format!(
+            "timed out waiting {wait} seconds for action run {id}"
+        ))
+    })?;
+    render(common.json, &record, code)
 }
 
 fn get_run(repo: &RepoClient, id: u64) -> Result<ActionRunResponse, Error> {

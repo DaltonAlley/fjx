@@ -239,7 +239,7 @@ impl Client {
                 ));
             }
             Err(ureq::Error::Transport(_)) => {
-                return Err(Error::network("Forgejo request failed"));
+                return Err(Error::transport("Forgejo request failed"));
             }
         };
         if !(200..=299).contains(&response.status()) {
@@ -265,7 +265,9 @@ impl Client {
             .into_reader()
             .take(MAX_RESPONSE_BYTES + 1)
             .read_to_end(&mut bytes)
-            .map_err(|error| Error::network(format!("could not read Forgejo response: {error}")))?;
+            .map_err(|error| {
+                Error::transport(format!("could not read Forgejo response: {error}"))
+            })?;
         checkpoint()?;
         if bytes.len() as u64 > MAX_RESPONSE_BYTES {
             return Err(Error::data("Forgejo response exceeds 16 MiB"));

@@ -349,6 +349,7 @@ pub(crate) enum PullArgs {
     },
     Checks {
         number: u64,
+        watch: Option<ChecksWatch>,
     },
     Comment {
         number: u64,
@@ -376,6 +377,14 @@ pub(crate) enum PullArgs {
     Reopen {
         number: u64,
     },
+}
+
+/// `pr checks --watch` options.
+#[derive(Debug)]
+pub(crate) struct ChecksWatch {
+    pub(crate) poll: u64,
+    pub(crate) wait: u64,
+    pub(crate) fail_fast: bool,
 }
 
 #[derive(Debug)]
@@ -548,6 +557,8 @@ struct Specific {
     delete_branch: bool,
     poll: Option<String>,
     wait: Option<String>,
+    watch: bool,
+    fail_fast: bool,
     tag: Option<String>,
     target: Option<String>,
     name: Option<String>,
@@ -693,6 +704,8 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
                 string_value(&mut parser, "--wait")?,
                 "--wait",
             )?,
+            Long("watch") => set_switch(&mut specific.watch, "--watch")?,
+            Long("fail-fast") => set_switch(&mut specific.fail_fast, "--fail-fast")?,
             Long("tag") => set_once(
                 &mut specific.tag,
                 string_value(&mut parser, "--tag")?,
@@ -1034,6 +1047,7 @@ fn parse_command(words: &[String], o: &mut Specific) -> Result<Command, Error> {
         })),
         [a, b, n] if a == "pr" && b == "checks" => Ok(Command::Pull(PullArgs::Checks {
             number: positive(n, "pull request number")?,
+            watch: o.take_checks_watch()?,
         })),
         [a, b, n] if a == "pr" && b == "comment" => Ok(Command::Pull(PullArgs::Comment {
             number: positive(n, "pull request number")?,
@@ -1511,6 +1525,25 @@ impl Specific {
         })
     }
 
+    fn take_checks_watch(&mut self) -> Result<Option<ChecksWatch>, Error> {
+        if !std::mem::take(&mut self.watch) {
+            let unused = [
+                (self.poll.is_some(), "--poll"),
+                (self.wait.is_some(), "--wait"),
+                (self.fail_fast, "--fail-fast"),
+            ];
+            return match unused.into_iter().find(|(used, _)| *used) {
+                Some((_, flag)) => Err(Error::usage(format!("{flag} requires --watch"))),
+                None => Ok(None),
+            };
+        }
+        Ok(Some(ChecksWatch {
+            poll: self.take_seconds(true)?,
+            wait: self.take_seconds(false)?,
+            fail_fast: std::mem::take(&mut self.fail_fast),
+        }))
+    }
+
     fn take_release_create(&mut self) -> Result<ReleaseArgs, Error> {
         let tag = take_required_nonempty(&mut self.tag, "--tag")?;
         let title = self.take_required_title()?;
@@ -1638,6 +1671,8 @@ impl Specific {
             (self.delete_branch, "--delete-branch"),
             (self.poll.is_some(), "--poll"),
             (self.wait.is_some(), "--wait"),
+            (self.watch, "--watch"),
+            (self.fail_fast, "--fail-fast"),
             (self.tag.is_some(), "--tag"),
             (self.target.is_some(), "--target"),
             (self.name.is_some(), "--name"),
@@ -1921,6 +1956,12 @@ fn consume_help_flags(path: &[String], o: &mut Specific) -> Result<(), Error> {
     if group == "run" && command == "watch" {
         o.poll.take();
         o.wait.take();
+    }
+    if group == "pr" && command == "checks" {
+        o.watch = false;
+        o.poll.take();
+        o.wait.take();
+        o.fail_fast = false;
     }
     if group == "release" && command == "create" {
         o.tag.take();

@@ -615,10 +615,12 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
     let mut fields = None;
     let mut specific = Specific::default();
     let mut words = Vec::new();
+    let mut bare = true;
     while let Some(argument) = parser
         .next()
         .map_err(|error| Error::usage(error.to_string()))?
     {
+        bare = false;
         match argument {
             Long("host") => set_once(&mut host, string_value(&mut parser, "--host")?, "--host")?,
             Short('R') => set_once(&mut repo, string_value(&mut parser, "-R")?, "-R")?,
@@ -856,7 +858,10 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
             .map(|field| nonempty(field.trim(), "field"))
             .collect::<Result<Vec<_>, _>>()
     })?;
-    let command = if help || words.first().is_some_and(|word| word == "help") {
+    // Bare `fjx` prints the top-level help, like `fjx --help`.
+    let command = if bare {
+        Command::Help { path: Vec::new() }
+    } else if help || words.first().is_some_and(|word| word == "help") {
         let path = if help {
             command_help_path(&words)?
         } else {

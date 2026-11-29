@@ -95,7 +95,8 @@ Forgejo or Gitea server. To paste a token instead, use
 `fjx auth login --with-token`. In CI, set `FJX_TOKEN` or `FORGEJO_TOKEN`.
 `fjx auth setup-git` lets Git and jj use the same login.
 
-Run `fjx help` or `fjx help COMMAND` for flags and examples.
+Run `fjx` or `fjx help` for the command list, and `fjx help COMMAND` for flags
+and examples.
 
 ## Documentation
 

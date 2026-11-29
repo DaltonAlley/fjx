@@ -67,6 +67,7 @@ fn scoped_help_skips_required_inputs_but_rejects_wrong_scopes() {
         vec!["workflow", "dispatch", "--field", "k=v", "--help"],
         vec!["help", "issue", "edit"],
         vec!["--help"],
+        vec![],
     ] {
         assert!(
             matches!(

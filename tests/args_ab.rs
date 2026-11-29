@@ -16,7 +16,7 @@ fn cli_usage_errors_hint_at_the_nearest_known_command() {
     for (words, hint) in [
         (vec!["issue", "view"], "run fjx issue view --help"),
         (vec!["issue", "frob"], "run fjx issue --help"),
-        (vec!["issue"], "run fjx issue --help"),
+        (vec!["issue", "--json"], "run fjx issue --help"),
         (
             vec!["pr", "review-comments", "1"],
             "run fjx pr review-comments --help",
@@ -68,6 +68,8 @@ fn scoped_help_skips_required_inputs_but_rejects_wrong_scopes() {
         vec!["help", "issue", "edit"],
         vec!["--help"],
         vec![],
+        vec!["issue"],
+        vec!["mcp"],
     ] {
         assert!(
             matches!(

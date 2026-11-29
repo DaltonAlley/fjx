@@ -615,12 +615,12 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
     let mut fields = None;
     let mut specific = Specific::default();
     let mut words = Vec::new();
-    let mut bare = true;
+    let mut flags = false;
     while let Some(argument) = parser
         .next()
         .map_err(|error| Error::usage(error.to_string()))?
     {
-        bare = false;
+        flags |= !matches!(argument, Value(_));
         match argument {
             Long("host") => set_once(&mut host, string_value(&mut parser, "--host")?, "--host")?,
             Short('R') => set_once(&mut repo, string_value(&mut parser, "-R")?, "-R")?,
@@ -858,9 +858,17 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
             .map(|field| nonempty(field.trim(), "field"))
             .collect::<Result<Vec<_>, _>>()
     })?;
-    // Bare `fjx` prints the top-level help, like `fjx --help`.
-    let command = if bare {
-        Command::Help { path: Vec::new() }
+    // Bare `fjx` and a bare group such as `fjx issue` print their help, like
+    // `--help` does. Any flag keeps the usage error.
+    let command = if !flags
+        && match words.as_slice() {
+            [] => true,
+            [group] => !subcommands(group).is_empty(),
+            _ => false,
+        } {
+        Command::Help {
+            path: words.clone(),
+        }
     } else if help || words.first().is_some_and(|word| word == "help") {
         let path = if help {
             command_help_path(&words)?
@@ -1792,6 +1800,7 @@ fn subcommands(group: &str) -> &'static [&'static str] {
         "label" | "milestone" => &["list", "create"],
         "branch" => &["list", "delete"],
         "workflow" => &["dispatch"],
+        "mcp" => &["serve", "config"],
         "webhook" => &["list", "view", "create", "edit", "delete", "test"],
         _ => &[],
     }

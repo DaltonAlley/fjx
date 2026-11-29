@@ -8,8 +8,8 @@ for every write, and private token storage.
 
 - Review, check and merge pull requests. Triage issues and move cards on Gitea
   project boards.
-- Wait for a CI run, or for all checks of a pull request, to finish. Dispatch
-  workflows, and publish releases with assets.
+- Wait for a CI run, or for all checks of a pull request, to finish. Read the
+  job logs of a run, dispatch workflows, and publish releases with assets.
 - Manage labels, milestones, branches, webhooks, organizations and teams.
 - Inside a clone, fjx reads the host and repository from the Git or jj remote.
 
@@ -31,8 +31,8 @@ for every write, and private token storage.
 - `fjx mcp serve` is a read-only MCP server over stdio that uses your fjx login.
   `fjx mcp config` prints the entry for your MCP client.
 
-fjx is tested against Forgejo 15.0.7 and 17.0 API data. Board commands need
-Gitea (checked with 28.2.0).
+fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
+Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
 
 ## Preview
 

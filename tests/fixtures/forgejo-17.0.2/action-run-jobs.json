@@ -1,0 +1,54 @@
+[
+  {
+    "attempt": 1,
+    "handle": "22f4f28a-97c8-44bf-9c2d-8bfb8e716369",
+    "html_url": "https://forge.example/dalton/monolith/actions/runs/42/jobs/0/attempt/1",
+    "id": 4200,
+    "name": "Build and E2E",
+    "needs": null,
+    "owner_id": 1,
+    "repo_id": 26,
+    "run_id": 42,
+    "runs_on": [
+      "fjx-ci"
+    ],
+    "status": "success",
+    "task_id": 3142
+  },
+  {
+    "attempt": 1,
+    "handle": "038b773c-7aa9-457b-adf8-5b098def57cf",
+    "html_url": "https://forge.example/dalton/monolith/actions/runs/42/jobs/1/attempt/1",
+    "id": 4201,
+    "name": "Build and publish release",
+    "needs": [
+      "checks"
+    ],
+    "owner_id": 1,
+    "repo_id": 26,
+    "run_id": 42,
+    "runs_on": [
+      "fjx-release"
+    ],
+    "status": "failure",
+    "task_id": 3143
+  },
+  {
+    "attempt": 1,
+    "handle": "04e8d02b-f77d-48a2-bc0b-4a8d9ac282d3",
+    "html_url": "https://forge.example/dalton/monolith/actions/runs/42/jobs/2/attempt/1",
+    "id": 4202,
+    "name": "Copy releases to GitHub",
+    "needs": [
+      "release"
+    ],
+    "owner_id": 1,
+    "repo_id": 26,
+    "run_id": 42,
+    "runs_on": [
+      "fjx-release"
+    ],
+    "status": "skipped",
+    "task_id": 0
+  }
+]

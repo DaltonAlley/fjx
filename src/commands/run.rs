@@ -80,6 +80,7 @@ pub(crate) fn run(common: &Args, args: &RunArgs) -> Result<Outcome, Error> {
         RunArgs::List { paging, filters } => list(common, paging, filters),
         RunArgs::View { id } => view(common, *id),
         RunArgs::Watch { id, poll, wait } => watch(common, *id, *poll, *wait),
+        RunArgs::Logs { id, job, failed } => logs(common, *id, job.as_deref(), *failed),
     }
 }
 
@@ -170,6 +171,160 @@ fn watch(common: &Args, id: u64, poll: u64, wait: u64) -> Result<Outcome, Error>
     render(common.json, &record, code)
 }
 
+#[derive(Deserialize)]
+struct ActionJobResponse {
+    id: u64,
+    name: String,
+    status: String,
+    #[serde(default)]
+    attempt: Option<u64>,
+    /// 0 when the job did not run (skipped, waiting, cancelled before start).
+    #[serde(default)]
+    task_id: u64,
+    #[serde(default)]
+    html_url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct JobLogRecord {
+    kind: &'static str,
+    run_id: u64,
+    job_id: u64,
+    name: String,
+    status: String,
+    attempt: Option<u64>,
+    html_url: Option<String>,
+    log: Option<String>,
+}
+
+/// Print the logs of a run's jobs. The jobs list and job log routes exist
+/// only in Forgejo 16 and newer.
+fn logs(common: &Args, id: u64, job: Option<&str>, failed: bool) -> Result<Outcome, Error> {
+    reject_read_flags(common, "run logs")?;
+    let repo = RepoClient::resolve(common)?;
+    // Read the run first, so a 404 from the jobs route means an old Forgejo.
+    get_run(&repo, id)?;
+    let path = repo.path(&format!("actions/runs/{id}/jobs"));
+    let jobs: Vec<ActionJobResponse> = match repo.get(&path, "action run jobs") {
+        Ok((jobs, _)) => jobs,
+        Err(error) if error.http_status() == Some(404) => {
+            return Err(Error::data(format!(
+                "{} has no action jobs API: run {id} exists but its jobs route returned HTTP 404. fjx run logs needs Forgejo 16 or newer",
+                repo.client.host().as_str()
+            )));
+        }
+        Err(error) => return Err(error),
+    };
+    let mut notes = Vec::new();
+    let selected = select_jobs(id, jobs, job, failed, &mut notes)?;
+    let mut records = Vec::with_capacity(selected.len());
+    for job in selected {
+        let log = if job.task_id == 0 {
+            None
+        } else {
+            let path = repo.path(&format!("actions/jobs/{}/logs", job.id));
+            let response = repo.client.send("GET", &path, None)?;
+            if job.status.eq_ignore_ascii_case("running") {
+                notes.push(format!(
+                    "job {} ({}) is still running; its log is partial",
+                    job.id,
+                    plain_field(&job.name)
+                ));
+            }
+            Some(String::from_utf8_lossy(&response.bytes).into_owned())
+        };
+        records.push(JobLogRecord {
+            kind: "job_log",
+            run_id: id,
+            job_id: job.id,
+            name: job.name,
+            status: job.status,
+            attempt: job.attempt,
+            html_url: job.html_url,
+            log,
+        });
+    }
+    // Notes go out only after every request succeeded, like stdout.
+    for note in notes {
+        eprintln!("fjx: {note}");
+    }
+    if common.json {
+        Outcome::json(&records)
+    } else {
+        render_logs(&records)
+    }
+}
+
+/// `--job` matches an exact name or a numeric job ID; `--failed` keeps
+/// status `failure` only, not cancelled jobs.
+fn select_jobs(
+    id: u64,
+    jobs: Vec<ActionJobResponse>,
+    job: Option<&str>,
+    failed: bool,
+    notes: &mut Vec<String>,
+) -> Result<Vec<ActionJobResponse>, Error> {
+    if let Some(wanted) = job {
+        let number = wanted.parse::<u64>().ok();
+        let names: Vec<String> = jobs.iter().map(|job| format!("{:?}", job.name)).collect();
+        let matched: Vec<_> = jobs
+            .into_iter()
+            .filter(|job| job.name == wanted || number == Some(job.id))
+            .collect();
+        if matched.is_empty() {
+            let names = if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join(", ")
+            };
+            return Err(Error::usage(format!(
+                "run {id} has no job named {wanted:?}; jobs: {names}"
+            )));
+        }
+        return Ok(matched);
+    }
+    if failed {
+        let matched: Vec<_> = jobs
+            .into_iter()
+            .filter(|job| job.status.eq_ignore_ascii_case("failure"))
+            .collect();
+        if matched.is_empty() {
+            notes.push(format!("run {id} has no failed job"));
+        }
+        return Ok(matched);
+    }
+    if jobs.is_empty() {
+        notes.push(format!("run {id} has no jobs"));
+    }
+    Ok(jobs)
+}
+
+/// One header line per job, then its raw log text.
+fn render_logs(records: &[JobLogRecord]) -> Result<Outcome, Error> {
+    let mut text = String::new();
+    for record in records {
+        write!(
+            &mut text,
+            "==> {} (job {}, {})",
+            plain_field(&record.name),
+            record.job_id,
+            plain_field(&record.status)
+        )
+        .map_err(|error| Error::data(format!("could not format log output: {error}")))?;
+        match &record.log {
+            None => text.push_str(": no log\n"),
+            Some(log) => {
+                text.push('\n');
+                text.push_str(log);
+                if !log.is_empty() && !log.ends_with('\n') {
+                    text.push('\n');
+                }
+            }
+        }
+    }
+    Ok(Outcome::text(text))
+}
+
 fn get_run(repo: &RepoClient, id: u64) -> Result<ActionRunResponse, Error> {
     let path = repo.path(&format!("actions/runs/{id}"));
     repo.get(&path, "action run").map(|(value, _)| value)
@@ -231,7 +386,29 @@ fn render(json: bool, record: &RunRecord, code: u8) -> Result<Outcome, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActionRunResponse, RunRecord, normalize_status};
+    use super::{ActionJobResponse, ActionRunResponse, RunRecord, normalize_status};
+
+    #[test]
+    fn forgejo_17_jobs_fixture_decodes() {
+        let jobs: Vec<ActionJobResponse> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/forgejo-17.0.2/action-run-jobs.json"
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let summary: Vec<_> = jobs
+            .iter()
+            .map(|job| (job.id, job.status.as_str(), job.task_id, job.attempt))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (4200, "success", 3142, Some(1)),
+                (4201, "failure", 3143, Some(1)),
+                (4202, "skipped", 0, Some(1)),
+            ]
+        );
+        assert!(jobs.iter().all(|job| job.html_url.is_some()));
+        assert_eq!(jobs[1].name, "Build and publish release");
+    }
 
     #[test]
     fn forgejo_run_fixture_decodes() {

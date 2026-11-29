@@ -1,0 +1,6 @@
+2026-11-26T20:51:12.1924253Z Runner 62396330-6536-6362-6664-616362393738 (version:v13.2.2) received task 3143 of job release, triggered by event: push
+2026-11-26T20:51:12.1950302Z workflow prepared
+2026-11-26T20:51:12.2080764Z 🚀  Start image=fjx-release:p6n8pdg8v58k5rfyh57ws6d14hhxzw2v
+2026-11-26T20:56:11.2448843Z ⚙️ [runner]: exitcode '1': failure
+2026-11-26T20:56:11.2449614Z 🏁  Job failed
+2026-11-26T20:56:12.0881002Z Job 'Build and publish release' failed

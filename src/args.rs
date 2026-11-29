@@ -401,6 +401,11 @@ pub(crate) enum RunArgs {
         poll: u64,
         wait: u64,
     },
+    Logs {
+        id: u64,
+        job: Option<String>,
+        failed: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -572,6 +577,8 @@ struct Specific {
     edit: EditArgs,
     filters: IssueFilters,
     run_filters: RunFilters,
+    job: Option<String>,
+    failed: bool,
     reviewers: Vec<String>,
     teams: Vec<String>,
     comments_file: Option<OsString>,
@@ -785,6 +792,11 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
                 set_switch(&mut specific.edit.clear_milestone, "--clear-milestone")?;
             }
             Long("auto") => set_switch(&mut specific.auto, "--auto")?,
+            Long("job") => {
+                let value = string_value(&mut parser, "--job")?;
+                set_once(&mut specific.job, nonempty(&value, "--job")?, "--job")?;
+            }
+            Long("failed") => set_switch(&mut specific.failed, "--failed")?,
             Long("board") => {
                 let value = string_value(&mut parser, "--board")?;
                 set_once(&mut specific.board, nonempty(&value, "--board")?, "--board")?;
@@ -1079,6 +1091,17 @@ fn parse_command(words: &[String], o: &mut Specific) -> Result<Command, Error> {
             poll: o.take_seconds(true)?,
             wait: o.take_seconds(false)?,
         })),
+        [a, b, id] if a == "run" && b == "logs" => {
+            let id = positive(id, "run ID")?;
+            if o.job.is_some() && o.failed {
+                return Err(Error::usage("--job conflicts with --failed"));
+            }
+            Ok(Command::Run(RunArgs::Logs {
+                id,
+                job: o.job.take(),
+                failed: std::mem::take(&mut o.failed),
+            }))
+        }
         [a, b] if a == "release" && b == "list" => Ok(Command::Release(ReleaseArgs::List {
             paging: o.take_paging()?,
         })),
@@ -1639,6 +1662,8 @@ impl Specific {
             (self.run_filters.status.is_some(), "--status"),
             (self.run_filters.head_sha.is_some(), "--head-sha"),
             (self.run_filters.workflow.is_some(), "--workflow"),
+            (self.job.is_some(), "--job"),
+            (self.failed, "--failed"),
             (!self.reviewers.is_empty(), "--reviewer"),
             (!self.teams.is_empty(), "--team"),
             (self.comments_file.is_some(), "--comments-file"),
@@ -1757,7 +1782,7 @@ fn subcommands(group: &str) -> &'static [&'static str] {
             "close",
             "reopen",
         ],
-        "run" => &["list", "view", "watch"],
+        "run" => &["list", "view", "watch", "logs"],
         "release" => &["list", "view", "create", "upload"],
         "label" | "milestone" => &["list", "create"],
         "branch" => &["list", "delete"],
@@ -1962,6 +1987,10 @@ fn consume_help_flags(path: &[String], o: &mut Specific) -> Result<(), Error> {
         o.poll.take();
         o.wait.take();
         o.fail_fast = false;
+    }
+    if group == "run" && command == "logs" {
+        o.job.take();
+        o.failed = false;
     }
     if group == "release" && command == "create" {
         o.tag.take();

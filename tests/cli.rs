@@ -157,7 +157,7 @@ fn help_version_and_usage_keep_the_output_contract() {
     assert!(help.status.success());
     let help_stdout = String::from_utf8_lossy(&help.stdout);
     assert!(help_stdout.starts_with(&format!(
-        "fjx {package_version} - a Forgejo CLI for people, scripts and agents\n"
+        "fjx {package_version} - a command-line tool for Forgejo\n"
     )));
     assert!(help_stdout.contains("fjx api PATH"));
     assert!(help.stderr.is_empty());

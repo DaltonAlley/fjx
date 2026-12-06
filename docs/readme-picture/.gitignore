@@ -1,4 +1,0 @@
-# HyperFrames writes these while linting, snapshotting and rendering.
-/.hyperframes/
-/renders/
-/snapshots/

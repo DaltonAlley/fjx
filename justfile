@@ -11,7 +11,7 @@ default:
 check:
     bash scripts/check.sh
 
-# Also run fmt, Clippy, docs and release-tool tests (Forgejo CI gate)
+# Also run fmt, Clippy, rustdoc and release-tool tests (Forgejo CI gate)
 check-full:
     bash scripts/check.sh --full
 

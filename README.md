@@ -41,7 +41,7 @@ Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
 fjx in its own repository: list pull requests, show the checks of one, print
 issues as JSON, and show the request that would create an issue.
 
-![A terminal runs four fjx commands in the fjx repository: pr list prints three pull requests, pr checks 49 prints three CI checks, issue list prints two issues as JSON, and issue create with --dry-run prints the POST request it would send](docs/images/fjx-demo.gif)
+![A terminal runs four fjx commands in the fjx repository: pr list prints three pull requests, pr checks 49 prints three CI checks, issue list prints two issues as JSON, and issue create with --dry-run prints the POST request it would send](assets/fjx-demo.gif)
 
 ## Install (recommended)
 
@@ -166,16 +166,6 @@ To print the MCP client entry for your server:
 fjx mcp config --host https://forgejo.example --json
 ```
 
-## Documentation
-
-- [CLI workflows and reference](docs/cli-workflows.md): login, commands, safety
-  rules, output format, boards and MCP
-- [Architecture](docs/architecture.md)
-- [Release maintenance](docs/releasing.md) and
-  [repository maintenance](docs/repository-maintenance.md)
-- [Benchmarks](docs/benchmarks.md)
-- [MIT license](LICENSE)
-
 ## Development and releases
 
 Install the build tools above and [just](https://github.com/casey/just). Tests
@@ -184,7 +174,7 @@ Forgejo account.
 
 ```sh
 just check        # build and tests (GitHub CI gate)
-just check-full   # also fmt, Clippy, docs and release tools (Forgejo CI gate)
+just check-full   # also fmt, Clippy, rustdoc and release tools (Forgejo CI gate)
 just              # list all commands
 ```
 
@@ -197,8 +187,11 @@ nix-shell --run 'just check-full'
 ```
 
 When a version increase merges to `main`, Forgejo CI builds the release for
-all six targets, publishes it, and copies it to GitHub. See
-[release maintenance](docs/releasing.md).
+all six targets, publishes it, and copies it to GitHub.
 
 To record the preview again, see the steps in
-[demo.tape](docs/readme-picture/demo.tape).
+[fjx-demo.tape](assets/fjx-demo.tape).
+
+## License
+
+fjx uses the [MIT license](LICENSE).

@@ -289,7 +289,7 @@ class GitHubMirrorContractTests(unittest.TestCase):
 
 class DocumentationLinkTests(unittest.TestCase):
     def test_local_links_exist(self):
-        files = sorted(glob.glob("*.md", root_dir=ROOT) + glob.glob("docs/**/*.md", root_dir=ROOT, recursive=True)
+        files = sorted(glob.glob("*.md", root_dir=ROOT)
                        + glob.glob(".github/*.md", root_dir=ROOT))
         self.assertIn("README.md", files)
         for file in files:

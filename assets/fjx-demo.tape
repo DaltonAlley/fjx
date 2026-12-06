@@ -2,9 +2,9 @@
 # It runs read-only commands and one dry run against the fjx repository,
 # so it needs a fjx login for that host. Re-record from the repo root:
 #   cargo build --locked --release
-#   nix shell nixpkgs#vhs -c vhs docs/readme-picture/demo.tape
+#   nix shell nixpkgs#vhs -c vhs assets/fjx-demo.tape
 
-Output docs/images/fjx-demo.gif
+Output assets/fjx-demo.gif
 
 Set Shell bash
 Set FontSize 16

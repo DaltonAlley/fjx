@@ -73,8 +73,11 @@ pub(crate) fn oauth_token(host: &Host, body: &serde_json::Value) -> Result<OAuth
     checkpoint()?;
     let bytes =
         serde_json::to_vec(body).map_err(|_| Error::local("could not encode OAuth request"))?;
+    // No pool: a write never goes out on a reused connection, so ureq
+    // never sends it a second time.
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
+        .max_idle_connections(0)
         .timeout(timeout(Duration::from_mins(1)))
         .build();
     let result = agent
@@ -118,7 +121,12 @@ pub(crate) fn oauth_token(host: &Host, body: &serde_json::Value) -> Result<OAuth
 }
 
 pub(crate) struct Client {
-    agent: ureq::Agent,
+    /// GET and HEAD. Keeps idle connections, so ureq may resend a read
+    /// once when a reused connection turns out to be closed.
+    reads: ureq::Agent,
+    /// Every other method. Keeps no idle connections: ureq resends a
+    /// request only on a reused connection, so a write is sent once.
+    writes: ureq::Agent,
     host: Host,
     token: Token,
     include: bool,
@@ -132,12 +140,13 @@ pub(crate) struct Response {
 
 impl Client {
     pub(crate) fn new(host: Host, token: Token) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout_connect(Duration::from_secs(15))
-            .timeout_read(Duration::from_mins(1))
-            .timeout_write(Duration::from_mins(1))
-            .build();
+        let builder = || {
+            ureq::AgentBuilder::new()
+                .redirects(0)
+                .timeout_connect(Duration::from_secs(15))
+                .timeout_read(Duration::from_mins(1))
+                .timeout_write(Duration::from_mins(1))
+        };
         CONTROL.with(|slot| {
             if let Some(control) = slot.borrow().as_ref()
                 && let Ok(mut secrets) = control.secrets.lock()
@@ -146,7 +155,8 @@ impl Client {
             }
         });
         Self {
-            agent,
+            reads: builder().build(),
+            writes: builder().max_idle_connections(0).build(),
             host,
             token,
             include: false,
@@ -200,7 +210,12 @@ impl Client {
     }
 
     fn request(&self, method: &str, url: &str) -> ureq::Request {
-        let request = self.agent.request(method, url);
+        let agent = if method == "GET" || method == "HEAD" {
+            &self.reads
+        } else {
+            &self.writes
+        };
+        let request = agent.request(method, url);
         let request = if has_request_control() {
             request.timeout(timeout(Duration::from_secs(15)))
         } else {
@@ -371,6 +386,122 @@ mod tests {
         expired.cancelled.store(false, Ordering::Relaxed);
         super::controlled(expired, || assert!(super::checkpoint().is_err()));
         assert!(super::checkpoint().is_ok());
+    }
+
+    type RequestLog = std::sync::Arc<std::sync::Mutex<Vec<(usize, String)>>>;
+
+    /// A server that answers with keep-alive, but drops the connection
+    /// after it has read a request to a path that ends in `/drop`.
+    /// Returns the (connection, method) log.
+    fn dropping_server() -> (String, RequestLog) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::sync::{Arc, Mutex};
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|_| panic!("bind"));
+        let address = listener.local_addr().unwrap_or_else(|_| panic!("address"));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let server_log = Arc::clone(&log);
+        std::thread::spawn(move || {
+            for (connection, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { return };
+                let log = Arc::clone(&server_log);
+                std::thread::spawn(move || {
+                    let mut reader =
+                        BufReader::new(stream.try_clone().unwrap_or_else(|_| panic!("clone")));
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let mut parts = line.split(' ');
+                        let method = parts.next().unwrap_or("").to_owned();
+                        let drop = parts.next().unwrap_or("").ends_with("/drop");
+                        let mut length = 0;
+                        loop {
+                            let mut header = String::new();
+                            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if header.trim().is_empty() {
+                                break;
+                            }
+                            if let Some((name, value)) = header.split_once(':')
+                                && name.eq_ignore_ascii_case("content-length")
+                            {
+                                length = value.trim().parse().unwrap_or(0);
+                            }
+                        }
+                        let mut body = vec![0; length];
+                        if reader.read_exact(&mut body).is_err() {
+                            return;
+                        }
+                        log.lock()
+                            .unwrap_or_else(|_| panic!("lock"))
+                            .push((connection, method));
+                        if drop {
+                            return;
+                        }
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+                        );
+                    }
+                });
+            }
+        });
+        (format!("http://{address}"), log)
+    }
+
+    #[test]
+    fn writes_are_sent_once_on_a_fresh_connection() {
+        let (base, log) = dropping_server();
+        let host = crate::host::Host::parse(&base).unwrap_or_else(|_| panic!("host"));
+        let token =
+            crate::config::Token::parse("token-1".to_owned()).unwrap_or_else(|_| panic!("token"));
+        let client = super::Client::new(host, token);
+        let writes: [(&str, Option<&[u8]>); 4] = [
+            ("DELETE", None),
+            ("PUT", None),
+            ("POST", Some(b"{}")),
+            ("PATCH", Some(b"{}")),
+        ];
+        // The answered write would leave a kept-alive connection behind
+        // if writes kept idle connections; the dropped write must not use it.
+        for (method, body) in writes {
+            assert!(client.send("GET", "repos/o/r", None).is_ok());
+            assert!(client.send(method, "repos/o/r/ok", body).is_ok());
+            assert!(client.send(method, "repos/o/r/drop", body).is_err());
+        }
+        assert!(client.send("GET", "repos/o/r", None).is_ok());
+        let stream = client.send_stream(
+            "POST",
+            "repos/o/r/assets/drop",
+            "application/octet-stream",
+            2,
+            std::io::Cursor::new(b"ab".to_vec()),
+        );
+        assert!(stream.is_err());
+        let log = log.lock().unwrap_or_else(|_| panic!("lock")).clone();
+        for method in ["DELETE", "PUT", "POST", "PATCH"] {
+            let sent = log.iter().filter(|(_, logged)| logged == method).count();
+            let expected = if method == "POST" { 3 } else { 2 };
+            assert_eq!(sent, expected, "{method} was sent {sent} times: {log:?}");
+        }
+        for (index, (connection, method)) in log.iter().enumerate() {
+            if method != "GET" {
+                assert!(
+                    log[..index]
+                        .iter()
+                        .all(|(earlier, _)| earlier != connection),
+                    "{method} reused a connection: {log:?}"
+                );
+            }
+        }
+        assert!(
+            log.iter()
+                .filter(|(_, method)| method == "GET")
+                .all(|(connection, _)| *connection == 0),
+            "reads lost the pool: {log:?}"
+        );
     }
 
     #[test]

@@ -3,8 +3,8 @@
 fjx is a command-line tool for Forgejo.
 
 It waits for CI, prints failed job logs, and can merge only the commit you
-checked. Output is plain lines or JSON with fixed exit codes. fjx never retries
-a write or follows a redirect, and sends a saved login only to its own host.
+checked. Output is plain lines or JSON with fixed exit codes. fjx follows no
+redirect and sends a saved login only to its own host.
 
 ## Preview
 

@@ -1,40 +1,10 @@
 # fjx
 
-fjx is a command-line tool for Forgejo. It works with issues, pull requests,
-CI runs and releases.
+fjx is a command-line tool for Forgejo.
 
-fjx is one synchronous binary. Its output stays stable, and it handles your
-login and HTTP requests safely.
-
-**For people**
-
-- Review, check and merge pull requests.
-- Triage issues, and move cards on Gitea project boards.
-- Wait for a CI run, or for all checks of a pull request, to finish.
-- Read the job logs of a run, dispatch workflows, and publish releases.
-- Manage labels, milestones, branches, webhooks, organizations and teams.
-- Inside a clone, fjx finds the host and repository from the Git or jj remote.
-
-**For scripts**
-
-- Plain output has one record per line, with fields separated by tabs.
-- `--json` prints the full record. `--fields` keeps only the fields you name.
-- Each exit code has one fixed meaning. Errors go to stderr, and stdout stays
-  empty.
-- `--dry-run` prints the request and writes nothing. Merges and deletes also
-  need `--yes`.
-- fjx never retries a write and never follows a redirect.
-- `fjx api PATH` calls any API endpoint that has no command.
-
-**For agents**
-
-- `fjx help` and `fjx schema --json` need no token, repository or network. The
-  schema lists the flags, the output fields, and whether a command writes.
-- `fjx mcp serve` is a read-only MCP server over stdio that uses your fjx
-  login.
-
-fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
-Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
+It waits for CI, prints failed job logs, and can merge only the commit you
+checked. Output is plain lines or JSON with fixed exit codes. fjx follows no
+redirect and sends a saved login only to its own host.
 
 ## Preview
 
@@ -122,6 +92,9 @@ cargo build --locked --release
 ```
 
 ## Quick start
+
+fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
+Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
 
 Log in once. This opens the browser. A standard Forgejo or Gitea server needs
 no app registration.

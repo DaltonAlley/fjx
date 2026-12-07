@@ -1,40 +1,48 @@
 # fjx
 
 fjx is a command-line tool for Forgejo. It works with issues, pull requests,
-CI runs and releases.
+CI runs and releases, and it is one binary with no runtime.
 
-fjx is one synchronous binary. Its output stays stable, and it handles your
-login and HTTP requests safely.
+Its promise: the output and the exit codes stay the same from release to
+release, and your login is sent only to the host it belongs to.
 
-**For people**
-
-- Review, check and merge pull requests.
-- Triage issues, and move cards on Gitea project boards.
-- Wait for a CI run, or for all checks of a pull request, to finish.
-- Read the job logs of a run, dispatch workflows, and publish releases.
-- Manage labels, milestones, branches, webhooks, organizations and teams.
-- Inside a clone, fjx finds the host and repository from the Git or jj remote.
-
-**For scripts**
-
-- Plain output has one record per line, with fields separated by tabs.
-- `--json` prints the full record. `--fields` keeps only the fields you name.
-- Each exit code has one fixed meaning. Errors go to stderr, and stdout stays
-  empty.
-- `--dry-run` prints the request and writes nothing. Merges and deletes also
-  need `--yes`.
+- `fjx pr checks 53 --watch` waits until every check of a pull request ends.
+  It exits 0 only if all of them passed.
+- `fjx run logs 2164 --failed` prints the log of each failed job of a CI run.
+  This needs Forgejo 16 or newer.
+- `fjx pr merge 53 --match-head SHA --yes` merges only if the head is still the
+  commit you checked. A merge or a delete without `--yes` stops with exit
+  code 6, and `--dry-run` prints the request instead of sending it.
+- Inside a Git or jj clone, fjx finds the host and the repository from the
+  remote, so you do not type `-R OWNER/REPO`.
+- Plain output has one record per line, with tabs between the fields.
+  `--json --fields number,title` prints only the fields you name.
+- Each exit code has one meaning: 3 is login or context, 5 is an HTTP error
+  from Forgejo, 6 is a safety stop. `fjx help` lists them all.
 - fjx never retries a write and never follows a redirect.
-- `fjx api PATH` calls any API endpoint that has no command.
+- `fjx api PATH` calls any API endpoint that has no command. `fjx schema --json`
+  describes every command, and `fjx mcp serve` is a read-only MCP server.
+- It also manages labels, milestones, branches, webhooks, organizations, teams
+  and Gitea project boards.
 
-**For agents**
+In the fjx repository, after the CI run of pull request 53:
 
-- `fjx help` and `fjx schema --json` need no token, repository or network. The
-  schema lists the flags, the output fields, and whether a command writes.
-- `fjx mcp serve` is a read-only MCP server over stdio that uses your fjx
-  login.
+```console
+$ fjx pr checks 53 --watch
+36f389d474b2ee28ea71784d87bf3cfa41909546	success
+CI / Build and E2E (pull_request)	success	Successful in 2m59s	/forgejo/dalton/fjx/actions/runs/234/jobs/0
+CI / Build and publish release (pull_request)	skipped	Has been skipped	/forgejo/dalton/fjx/actions/runs/234/jobs/1
+CI / Copy releases to GitHub (pull_request)	skipped	Has been skipped	/forgejo/dalton/fjx/actions/runs/234/jobs/2
+$ fjx pr merge 53 --dry-run
+fjx: pull request merge requires --yes
+$ echo $?
+6
+$ fjx issue list --limit 1 --json --fields number,title
+[{"number":52,"title":"PR list fails when the Actions bot opened a pull request"}]
+```
 
-fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
-Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
+fjx is tested against Forgejo 15.0.7 and 17.0 API data. Board commands need
+Gitea (checked with 28.2.0).
 
 ## Preview
 

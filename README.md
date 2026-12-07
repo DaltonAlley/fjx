@@ -24,7 +24,7 @@ opens only on its private network.
 On Linux x86-64 with glibc:
 
 ```sh
-version=0.8.0
+version=0.8.1
 target=x86_64-unknown-linux-gnu
 base=https://github.com/DaltonAlley/fjx/releases/download/fjx/v$version
 curl -fLO "$base/fjx-$version-$target.tar.gz"
@@ -56,7 +56,7 @@ shasum -a 256 -c "fjx-$version-$target.tar.gz.sha256"
 On Windows x86-64, in PowerShell:
 
 ```powershell
-$version = "0.8.0"
+$version = "0.8.1"
 $name = "fjx-$version-x86_64-pc-windows-gnu.zip"
 $base = "https://github.com/DaltonAlley/fjx/releases/download/fjx/v$version"
 Invoke-WebRequest "$base/$name" -OutFile $name

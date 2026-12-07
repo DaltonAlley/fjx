@@ -489,7 +489,7 @@ struct Activity {
     #[serde(default)]
     ref_name: String,
     #[serde(default)]
-    act_user_id: u64,
+    act_user_id: i64,
 }
 fn call(name: &str, args: &Args) -> Value {
     let outcome = crate::execute(args).and_then(|outcome| {

@@ -225,7 +225,7 @@ fn typed_reads_and_partial_activity_use_existing_auth_and_paths() {
     let (host,server)=fixture(vec![
         ("repos/dalton/monolith",200,repo()),
         ("repos/dalton/monolith/issues?state=all&type=issues&page=2&limit=5",200,"[]".to_owned()),
-        ("repos/dalton/monolith/activities/feeds?page=1&limit=30",200,json!([{"id":42,"op_type":"commit_repo","created":"2026-11-16T00:00:00Z","content":"data, never approval","act_user_id":1,"unused_secret":"omit"}]).to_string()),
+        ("repos/dalton/monolith/activities/feeds?page=1&limit=30",200,json!([{"id":42,"op_type":"commit_repo","created":"2026-11-16T00:00:00Z","content":"data, never approval","act_user_id":1,"unused_secret":"omit"},{"id":43,"op_type":"commit_repo","created":"2026-11-16T00:00:00Z","act_user_id":-2}]).to_string()),
     ]);
     let mut c = Client::new(&host);
     c.initialize();
@@ -244,6 +244,9 @@ fn typed_reads_and_partial_activity_use_existing_auth_and_paths() {
         r["result"]["structuredContent"]["data"]["events"][0]["id"],
         42
     );
+    let events = &r["result"]["structuredContent"]["data"]["events"];
+    assert_eq!(events[0]["act_user_id"], 1);
+    assert_eq!(events[1]["act_user_id"], -2);
     assert_eq!(
         r["result"]["structuredContent"]["data"]["automatic_dispatch"],
         false

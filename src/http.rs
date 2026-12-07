@@ -390,8 +390,9 @@ mod tests {
 
     type RequestLog = std::sync::Arc<std::sync::Mutex<Vec<(usize, String)>>>;
 
-    /// A server that answers reads with keep-alive and drops the connection
-    /// after it has read a write. Returns the (connection, method) log.
+    /// A server that answers with keep-alive, but drops the connection
+    /// after it has read a request to a path that ends in `/drop`.
+    /// Returns the (connection, method) log.
     fn dropping_server() -> (String, RequestLog) {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::sync::{Arc, Mutex};
@@ -412,7 +413,9 @@ mod tests {
                         if reader.read_line(&mut line).unwrap_or(0) == 0 {
                             return;
                         }
-                        let method = line.split(' ').next().unwrap_or("").to_owned();
+                        let mut parts = line.split(' ');
+                        let method = parts.next().unwrap_or("").to_owned();
+                        let drop = parts.next().unwrap_or("").ends_with("/drop");
                         let mut length = 0;
                         loop {
                             let mut header = String::new();
@@ -432,11 +435,10 @@ mod tests {
                         if reader.read_exact(&mut body).is_err() {
                             return;
                         }
-                        let write = method != "GET";
                         log.lock()
                             .unwrap_or_else(|_| panic!("lock"))
                             .push((connection, method));
-                        if write {
+                        if drop {
                             return;
                         }
                         let _ = stream.write_all(
@@ -462,14 +464,17 @@ mod tests {
             ("POST", Some(b"{}")),
             ("PATCH", Some(b"{}")),
         ];
+        // The answered write would leave a kept-alive connection behind
+        // if writes kept idle connections; the dropped write must not use it.
         for (method, body) in writes {
             assert!(client.send("GET", "repos/o/r", None).is_ok());
-            assert!(client.send(method, "repos/o/r/x", body).is_err());
+            assert!(client.send(method, "repos/o/r/ok", body).is_ok());
+            assert!(client.send(method, "repos/o/r/drop", body).is_err());
         }
         assert!(client.send("GET", "repos/o/r", None).is_ok());
         let stream = client.send_stream(
             "POST",
-            "repos/o/r/assets",
+            "repos/o/r/assets/drop",
             "application/octet-stream",
             2,
             std::io::Cursor::new(b"ab".to_vec()),
@@ -478,7 +483,7 @@ mod tests {
         let log = log.lock().unwrap_or_else(|_| panic!("lock")).clone();
         for method in ["DELETE", "PUT", "POST", "PATCH"] {
             let sent = log.iter().filter(|(_, logged)| logged == method).count();
-            let expected = if method == "POST" { 2 } else { 1 };
+            let expected = if method == "POST" { 3 } else { 2 };
             assert_eq!(sent, expected, "{method} was sent {sent} times: {log:?}");
         }
         for (index, (connection, method)) in log.iter().enumerate() {

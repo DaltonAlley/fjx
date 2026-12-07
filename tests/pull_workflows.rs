@@ -797,3 +797,31 @@ fn create_prints_only_the_new_url_in_plain_mode() {
             .contains("monolith/pulls/8")
     );
 }
+
+#[test]
+fn list_and_view_accept_the_actions_bot_author() {
+    let mut value = pull();
+    value["user"]["id"] = serde_json::json!(-2);
+    value["user"]["login"] = serde_json::json!("forgejo-actions");
+    let (host, handle) = server(vec![serde_json::json!([value]).to_string()]);
+    let output = run(&host, &["pr", "list", "--json"], None);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list[0]["author"], "forgejo-actions");
+    assert_eq!(list[0]["author_id"], -2);
+    handle.join().unwrap();
+    let (host, handle) = server(vec![value.to_string()]);
+    let output = run(&host, &["pr", "view", "8", "--json"], None);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let view: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(view["author_id"], -2);
+    handle.join().unwrap();
+}

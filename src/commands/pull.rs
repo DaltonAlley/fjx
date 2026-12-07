@@ -169,7 +169,7 @@ fn request_review(
 struct User {
     login: String,
     #[serde(default)]
-    id: Option<u64>,
+    id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -217,7 +217,7 @@ struct PullRecord {
     body: String,
     html_url: String,
     author: String,
-    author_id: Option<u64>,
+    author_id: Option<i64>,
     state: &'static str,
     draft: bool,
     mergeable: Option<bool>,

@@ -38,7 +38,7 @@ struct Team {
 
 #[derive(Deserialize, Serialize)]
 struct Member {
-    id: u64,
+    id: i64,
     login: String,
     full_name: String,
 }

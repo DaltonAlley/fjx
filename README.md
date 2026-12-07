@@ -2,9 +2,9 @@
 
 fjx is a command-line tool for Forgejo.
 
-It waits for CI, prints the logs of failed jobs, and merges only the commit you
-checked. Output is plain lines or JSON, each exit code has one meaning, and a
-saved login goes only to its own host.
+It waits for CI, prints failed job logs, and can merge only the commit you
+checked. Output is plain lines or JSON with fixed exit codes. fjx never retries
+a write or follows a redirect, and sends a saved login only to its own host.
 
 ## Preview
 
@@ -92,6 +92,9 @@ cargo build --locked --release
 ```
 
 ## Quick start
+
+fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
+Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
 
 Log in once. This opens the browser. A standard Forgejo or Gitea server needs
 no app registration.

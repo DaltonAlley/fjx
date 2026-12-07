@@ -1,49 +1,10 @@
 # fjx
 
-fjx is a command-line tool for Forgejo. It works with issues, pull requests,
-CI runs and releases, and it is one binary.
+fjx is a command-line tool for Forgejo.
 
-Its promise: output you can parse, one meaning for each exit code, and a saved
-login that fjx sends only to its own host.
-
-- `fjx pr checks 53 --watch` waits until every check of a pull request ends,
-  for up to 10 minutes. It exits 0 only when Forgejo reports success, and 1
-  when a check failed.
-- `fjx run logs 2164 --failed` prints the log of each failed job of a CI run.
-  This needs Forgejo 16 or newer.
-- `fjx pr merge 53 --match-head SHA --yes` merges only if the head is still the
-  commit you checked. A merge or a delete without `--yes` stops with exit
-  code 6. `--dry-run --yes` prints the request instead of sending it.
-- Inside a Git or jj clone, fjx finds the host and the repository from the
-  remote, so you do not type `-R OWNER/REPO`.
-- A plain list has one record per line, with tabs between the fields.
-  `--json --fields number,title` prints only the fields you name.
-- Each exit code has one meaning: 3 is login or context, 5 is an HTTP error
-  from Forgejo, 6 is a safety stop. `fjx help` lists them all.
-- fjx never retries a write and never follows a redirect.
-- `fjx api PATH` calls any API endpoint that has no command. `fjx schema --json`
-  describes every command, and `fjx mcp serve` is a read-only MCP server.
-- It also manages labels, milestones, branches, webhooks, organizations, teams
-  and Gitea project boards.
-
-In the fjx repository, after the CI run of pull request 53:
-
-```console
-$ fjx pr checks 53 --watch
-36f389d474b2ee28ea71784d87bf3cfa41909546	success
-CI / Build and E2E (pull_request)	success	Successful in 2m59s	/forgejo/dalton/fjx/actions/runs/234/jobs/0
-CI / Build and publish release (pull_request)	skipped	Has been skipped	/forgejo/dalton/fjx/actions/runs/234/jobs/1
-CI / Copy releases to GitHub (pull_request)	skipped	Has been skipped	/forgejo/dalton/fjx/actions/runs/234/jobs/2
-$ fjx pr merge 53 --dry-run
-fjx: pull request merge requires --yes
-$ echo $?
-6
-$ fjx issue list --state closed --limit 1 --json --fields number,title
-[{"number":44,"title":"Add --watch to fjx pr checks"}]
-```
-
-fjx is tested against Forgejo 15.0.7 and 17.0 API data. Board commands need
-Gitea (checked with 28.2.0).
+It waits for CI, prints the logs of failed jobs, and merges only the commit you
+checked. Output is plain lines or JSON, each exit code has one meaning, and a
+saved login goes only to its own host.
 
 ## Preview
 

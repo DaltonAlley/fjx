@@ -1,4 +1,5 @@
 pub(crate) mod api;
+pub(crate) mod attachment;
 pub(crate) mod auth;
 pub(crate) mod board;
 pub(crate) mod branch;

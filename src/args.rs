@@ -238,6 +238,18 @@ pub(crate) enum BodySource {
     File(OsString),
 }
 
+/// `issue attach` and `pr attach`.
+#[derive(Debug)]
+pub(crate) struct AttachArgs {
+    pub(crate) number: u64,
+    pub(crate) path: OsString,
+    pub(crate) name: Option<String>,
+    /// Attach to this comment on `number` instead of the issue itself.
+    pub(crate) comment: Option<u64>,
+    /// Also link the file in the issue or comment body.
+    pub(crate) link: bool,
+}
+
 #[derive(Debug)]
 pub(crate) enum IssueArgs {
     Comments {
@@ -261,11 +273,14 @@ pub(crate) enum IssueArgs {
         body: Option<BodySource>,
         metadata: MetadataArgs,
         board: Option<BoardSelector>,
+        attach: Vec<OsString>,
     },
     Comment {
         number: u64,
         body: BodySource,
+        attach: Vec<OsString>,
     },
+    Attach(AttachArgs),
     Close {
         number: u64,
     },
@@ -343,6 +358,7 @@ pub(crate) enum PullArgs {
         body: Option<BodySource>,
         draft: bool,
         metadata: MetadataArgs,
+        attach: Vec<OsString>,
     },
     Diff {
         number: u64,
@@ -354,7 +370,9 @@ pub(crate) enum PullArgs {
     Comment {
         number: u64,
         body: BodySource,
+        attach: Vec<OsString>,
     },
+    Attach(AttachArgs),
     Review {
         number: u64,
         event: ReviewEvent,
@@ -587,6 +605,9 @@ struct Specific {
     auto: bool,
     board: Option<String>,
     board_id: Option<u64>,
+    attach: Vec<OsString>,
+    comment: Option<u64>,
+    link: bool,
 }
 
 #[allow(
@@ -808,6 +829,13 @@ fn parse_parser(mut parser: lexopt::Parser) -> Result<Args, Error> {
                 positive(&string_value(&mut parser, "--board-id")?, "board ID")?,
                 "--board-id",
             )?,
+            Long("attach") => specific.attach.push(os_value(&mut parser)?),
+            Long("comment") => set_once(
+                &mut specific.comment,
+                positive(&string_value(&mut parser, "--comment")?, "comment ID")?,
+                "--comment",
+            )?,
+            Long("link") => set_switch(&mut specific.link, "--link")?,
             Long("comments-file") => set_once(
                 &mut specific.comments_file,
                 os_value(&mut parser)?,
@@ -1045,13 +1073,18 @@ fn parse_command(words: &[String], o: &mut Specific) -> Result<Command, Error> {
             body: o.take_body(false)?,
             metadata: o.take_metadata()?,
             board: o.take_board()?,
+            attach: o.take_attach()?,
         })),
         [a, b, n] if a == "issue" && b == "comment" => Ok(Command::Issue(IssueArgs::Comment {
             number: positive(n, "issue number")?,
             body: o
                 .take_body(true)?
                 .ok_or_else(|| Error::usage("issue comment requires a body"))?,
+            attach: o.take_attach()?,
         })),
+        [a, b, n, path] if a == "issue" && b == "attach" => Ok(Command::Issue(IssueArgs::Attach(
+            o.take_attach_args(positive(n, "issue number")?, path)?,
+        ))),
         [a, b, n] if a == "issue" && b == "close" => Ok(Command::Issue(IssueArgs::Close {
             number: positive(n, "issue number")?,
         })),
@@ -1079,7 +1112,11 @@ fn parse_command(words: &[String], o: &mut Specific) -> Result<Command, Error> {
             body: o
                 .take_body(true)?
                 .ok_or_else(|| Error::usage("pr comment requires a body"))?,
+            attach: o.take_attach()?,
         })),
+        [a, b, n, path] if a == "pr" && b == "attach" => Ok(Command::Pull(PullArgs::Attach(
+            o.take_attach_args(positive(n, "pull request number")?, path)?,
+        ))),
         [a, b, n] if a == "pr" && b == "review" => Ok(Command::Pull(
             o.take_review(positive(n, "pull request number")?)?,
         )),
@@ -1497,7 +1534,38 @@ impl Specific {
             body: self.take_body(false)?,
             draft: std::mem::take(&mut self.draft),
             metadata: self.take_metadata()?,
+            attach: self.take_attach()?,
         })
+    }
+
+    fn take_attach_args(&mut self, number: u64, path: &str) -> Result<AttachArgs, Error> {
+        Ok(AttachArgs {
+            number,
+            path: OsString::from(nonempty(path, "attachment path")?),
+            name: self.take_optional_nonempty_name()?,
+            comment: self.comment.take(),
+            link: std::mem::take(&mut self.link),
+        })
+    }
+
+    /// `--attach` paths, checked before any request: each must name a file
+    /// whose name differs from the others, so a body link names one file.
+    fn take_attach(&mut self) -> Result<Vec<OsString>, Error> {
+        let paths = std::mem::take(&mut self.attach);
+        let mut names = Vec::with_capacity(paths.len());
+        for path in &paths {
+            if path.is_empty() {
+                return Err(Error::usage("--attach must not be empty"));
+            }
+            let name = attachment_name(path)?;
+            if names.contains(&name) {
+                return Err(Error::usage(format!(
+                    "--attach files must have different names; {name} is given twice"
+                )));
+            }
+            names.push(name);
+        }
+        Ok(paths)
     }
 
     fn take_review(&mut self, number: u64) -> Result<PullArgs, Error> {
@@ -1685,6 +1753,9 @@ impl Specific {
             (self.auto, "--auto"),
             (self.board.is_some(), "--board"),
             (self.board_id.is_some(), "--board-id"),
+            (!self.attach.is_empty(), "--attach"),
+            (self.comment.is_some(), "--comment"),
+            (self.link, "--link"),
             (self.with_token, "--with-token"),
             (self.web, "--web"),
             (self.no_browser, "--no-browser"),
@@ -1733,6 +1804,21 @@ impl Specific {
     }
 }
 
+/// The name an attached file is stored under: its final path component.
+pub(crate) fn attachment_name(path: &OsString) -> Result<String, Error> {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| Error::usage("attachment file name must be valid UTF-8"))?;
+    if name.chars().any(char::is_control) {
+        return Err(Error::usage(
+            "attachment file name must not contain control characters",
+        ));
+    }
+    Ok(name.to_owned())
+}
+
 fn overlaps<T: PartialEq>(add: &[T], remove: &[T]) -> bool {
     add.iter().any(|value| remove.contains(value))
 }
@@ -1775,7 +1861,7 @@ fn subcommands(group: &str) -> &'static [&'static str] {
             "remove-repo",
         ],
         "issue" => &[
-            "list", "view", "create", "comment", "comments", "edit", "close", "reopen",
+            "list", "view", "create", "comment", "comments", "attach", "edit", "close", "reopen",
         ],
         "pr" => &[
             "list",
@@ -1785,6 +1871,7 @@ fn subcommands(group: &str) -> &'static [&'static str] {
             "checks",
             "comment",
             "comments",
+            "attach",
             "reviews",
             "files",
             "review-comments",
@@ -1855,6 +1942,7 @@ fn command_help_path(words: &[String]) -> Result<Vec<String>, Error> {
         },
         [group, command] if group == "pr" && command == "review-comments" => 4,
         [group, command] if group == "release" && command == "upload" => 4,
+        [group, command] if matches!(group.as_str(), "issue" | "pr") && command == "attach" => 4,
         [_, command]
             if matches!(
                 command.as_str(),
@@ -1964,6 +2052,14 @@ fn consume_help_flags(path: &[String], o: &mut Specific) -> Result<(), Error> {
     {
         o.body.take();
         o.body_file.take();
+    }
+    if matches!(group, "issue" | "pr") && matches!(command, "create" | "comment") {
+        o.attach.clear();
+    }
+    if matches!(group, "issue" | "pr") && command == "attach" {
+        o.name.take();
+        o.comment.take();
+        o.link = false;
     }
     if group == "pr" {
         match command {

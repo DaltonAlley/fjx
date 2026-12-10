@@ -122,6 +122,7 @@ Some common commands:
 fjx issue list -R owner/repo --json --fields number,title,state
 fjx pr checks -R owner/repo 12 --watch
 fjx issue create -R owner/repo --title "Bug" --body-file report.md --dry-run
+fjx pr comment -R owner/repo 12 --body 'Fixed; screenshot below' --attach after.png
 fjx schema pr merge --json
 ```
 

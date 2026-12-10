@@ -197,6 +197,18 @@ const API_INCLUDE: &str = "--include writes each response's status line and head
 const RUN_LOGS: &str = "needs Forgejo 16 or newer; ID is the global run ID from run list; plain output is one `==> NAME (job ID, STATUS)` header line per job, then its raw log; a job that did not run has no log (`: no log` on its header, null in JSON); a running job's log is partial and a note goes to stderr; exits 0 when the logs print, also for a failed run";
 const PAGING: &str = "--page N (default 1), --all, --limit N (default 30)";
 const BODY: &str = "--body TEXT | --body-file PATH|-";
+const ATTACH: &str = "--attach PATH (repeatable; uploads the file and links it in the body)";
+const ATTACH_NOTE: &str = "--attach uploads each file once the issue, pull request or comment exists, then edits its body once: a Markdown link whose target is exactly the PATH as given or its file name, such as ![before](shots/before.png), is pointed at the upload; files the body does not link are appended, images as images. Files need distinct names. Before the first write, fjx checks each file against the server's attachment settings (enabled, size, extension). Each step is one write; if one fails, the error says what was already written";
+const ATTACH_TARGET: &str = "--name NAME (default file name), --comment ID (attach to this comment on NUMBER instead), --link (also link the file in the body)";
+const ATTACH_EXISTING: &str = "Attaches the file to the issue or pull request, or with --comment to that comment, which must be on NUMBER. Without --link the file only joins the attachment list; --link also edits the body by the --attach rules of create and comment: a link whose target is the PATH as given or the file name is pointed at the upload, otherwise the file is appended. --link reads the body first, so a concurrent edit can be overwritten. Needs permission to edit the issue or comment";
+const ATTACHMENT: &[&str] = &[
+    "kind",
+    "id",
+    "name",
+    "size",
+    "browser_download_url",
+    "created_at",
+];
 const METADATA: &str = "--label NAME, --label-id ID, --assignee NAME (repeatable), --milestone NAME | --milestone-id ID";
 const EDIT: &str = "--title TEXT, --body TEXT | --body-file PATH|-, --add-label NAME, --remove-label NAME, --add-label-id ID, --remove-label-id ID, --add-assignee NAME, --remove-assignee NAME, --milestone NAME | --milestone-id ID | --clear-milestone";
 const COMMON: &[&str] = &[
@@ -297,6 +309,7 @@ impl CommandMeta {
             | "webhook delete" | "webhook test" => &["id"],
             "release view" => &["tag"],
             "release upload" => &["release_id", "path"],
+            "issue attach" | "pr attach" => &["number", "path"],
             "branch delete" => &["name"],
             "workflow dispatch" => &["file"],
             "api" => &["path"],
@@ -377,6 +390,10 @@ impl CommandMeta {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one place lists every cross-flag rule"
+    )]
     fn argument_constraints(&self, arguments: &mut ArgumentMetadata) {
         arguments.mutually_exclusive.push(&["--human", "--json"]);
         arguments
@@ -389,6 +406,12 @@ impl CommandMeta {
             arguments
                 .mutually_exclusive
                 .push(&["--body", "--body-file"]);
+        }
+        if self.flags.contains(&ATTACH) {
+            arguments.constraints.push(ATTACH_NOTE);
+        }
+        if self.flags.contains(&ATTACH_TARGET) {
+            arguments.constraints.push(ATTACH_EXISTING);
         }
         if self.flags.contains(&METADATA) || self.flags.contains(&EDIT) {
             arguments
@@ -836,7 +859,8 @@ static COMMANDS: &[CommandMeta] = &[
         [
             BODY,
             METADATA,
-            "--board TITLE | --board-id ID (Gitea: add a card in the board's default column)"
+            "--board TITLE | --board-id ID (Gitea: add a card in the board's default column)",
+            ATTACH
         ],
         "fjx issue create --title 'Fix crash' --label bug --dry-run",
         ISSUE,
@@ -864,9 +888,18 @@ static COMMANDS: &[CommandMeta] = &[
     command!(
         "issue comment",
         "fjx issue comment NUMBER (--body TEXT | --body-file PATH|-)",
-        [BODY],
-        "fjx issue comment 12 --body 'Reproduced'",
+        [BODY, ATTACH],
+        "fjx issue comment 12 --body 'Reproduced' --attach crash.png",
         RESULT_ID,
+        true,
+        false
+    ),
+    command!(
+        "issue attach",
+        "fjx issue attach NUMBER PATH",
+        [ATTACH_TARGET],
+        "fjx issue attach 12 crash.png --comment 345 --link",
+        ATTACHMENT,
         true,
         false
     ),
@@ -952,7 +985,8 @@ static COMMANDS: &[CommandMeta] = &[
         [
             "--base REF (default repository branch), --draft",
             BODY,
-            METADATA
+            METADATA,
+            ATTACH
         ],
         "fjx pr create --head fix --title 'Fix crash' --dry-run",
         PULL,
@@ -1044,9 +1078,18 @@ static COMMANDS: &[CommandMeta] = &[
     command!(
         "pr comment",
         "fjx pr comment NUMBER (--body TEXT | --body-file PATH|-)",
-        [BODY],
-        "fjx pr comment 12 --body 'Looks good'",
+        [BODY, ATTACH],
+        "fjx pr comment 12 --body 'After: ![after](after.png)' --attach after.png",
         RESULT_ID,
+        true,
+        false
+    ),
+    command!(
+        "pr attach",
+        "fjx pr attach NUMBER PATH",
+        [ATTACH_TARGET],
+        "fjx pr attach 12 screenshot.png --link --json",
+        ATTACHMENT,
         true,
         false
     ),
@@ -1164,14 +1207,7 @@ static COMMANDS: &[CommandMeta] = &[
         "fjx release upload RELEASE_ID PATH",
         ["--name NAME (default file name)"],
         "fjx release upload 42 dist/app.tar.gz --dry-run",
-        &[
-            "kind",
-            "id",
-            "name",
-            "size",
-            "browser_download_url",
-            "created_at"
-        ],
+        ATTACHMENT,
         true,
         false
     ),
@@ -1469,6 +1505,12 @@ pub(crate) fn render(path: &[String]) -> Result<Outcome, Error> {
         if matches!(command.name, "issue create" | "pr create") {
             writeln!(text, "Stdout: {CREATED_URL}.").map_err(format_error)?;
         }
+        if command.flags.contains(&ATTACH) {
+            writeln!(text, "Attach: {ATTACH_NOTE}.").map_err(format_error)?;
+        }
+        if matches!(command.name, "issue attach" | "pr attach") {
+            writeln!(text, "Attach: {ATTACH_EXISTING}.").map_err(format_error)?;
+        }
         if command.name == "run logs" {
             writeln!(text, "Logs: {RUN_LOGS}.").map_err(format_error)?;
         }
@@ -1526,6 +1568,10 @@ pub(crate) fn output_fields_for(group: &str, action: &str) -> Option<&'static [&
         .filter(|fields| !fields.is_empty())
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one exhaustive match maps every command to its fields"
+)]
 pub(crate) fn output_fields(command: &crate::args::Command) -> Option<&'static [&'static str]> {
     use crate::args::{
         BranchArgs, Command, IssueArgs, LabelArgs, MilestoneArgs, PullArgs, ReleaseArgs, RunArgs,
@@ -1550,6 +1596,7 @@ pub(crate) fn output_fields(command: &crate::args::Command) -> Option<&'static [
                 IssueArgs::Create { .. } => "create",
                 IssueArgs::Comment { .. } => "comment",
                 IssueArgs::Comments { .. } => "comments",
+                IssueArgs::Attach(_) => "attach",
                 IssueArgs::Edit { .. } => "edit",
                 IssueArgs::Close { .. } => "close",
                 IssueArgs::Reopen { .. } => "reopen",
@@ -1563,6 +1610,7 @@ pub(crate) fn output_fields(command: &crate::args::Command) -> Option<&'static [
                 PullArgs::Create { .. } => "create",
                 PullArgs::Comment { .. } => "comment",
                 PullArgs::Comments { .. } => "comments",
+                PullArgs::Attach(_) => "attach",
                 PullArgs::Edit { .. } => "edit",
                 PullArgs::Close { .. } => "close",
                 PullArgs::Reopen { .. } => "reopen",

@@ -64,6 +64,12 @@ impl Error {
         Self::new(8, message)
     }
 
+    /// The same error, its message led by what had already happened.
+    pub(crate) fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.message.insert_str(0, &prefix.into());
+        self
+    }
+
     pub(crate) const fn code(&self) -> u8 {
         self.code
     }

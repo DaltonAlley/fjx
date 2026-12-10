@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,9 @@ use crate::args::{Args, BodySource, ChecksWatch, MetadataArgs, PageArgs, PullArg
 use crate::error::Error;
 use crate::output::{Outcome, plain_field};
 
+use super::attachment::{self, LocalFile};
 use super::poll::poll_until;
+use super::triage::PlannedRequest;
 use super::typed::{
     MAX_ITEMS, RepoClient, collect_arrays, encode_path, read_body, reject_read_flags, reject_yes,
 };
@@ -439,6 +441,7 @@ pub(crate) fn run(common: &Args, args: &PullArgs) -> Result<Outcome, Error> {
             body,
             draft,
             metadata,
+            attach,
         } => create(
             common,
             head,
@@ -447,10 +450,16 @@ pub(crate) fn run(common: &Args, args: &PullArgs) -> Result<Outcome, Error> {
             body.as_ref(),
             *draft,
             metadata,
+            attach,
         ),
         PullArgs::Diff { number } => diff(common, *number),
         PullArgs::Checks { number, watch } => checks(common, *number, watch.as_ref()),
-        PullArgs::Comment { number, body } => comment(common, *number, body),
+        PullArgs::Comment {
+            number,
+            body,
+            attach,
+        } => comment(common, *number, body, attach),
+        PullArgs::Attach(attach) => super::attachment::run(common, "pr attach", attach),
         PullArgs::Review {
             number,
             event,
@@ -565,13 +574,18 @@ fn create(
     source: Option<&BodySource>,
     draft: bool,
     metadata: &MetadataArgs,
+    attach: &[OsString],
 ) -> Result<Outcome, Error> {
     reject_yes(common, "pr create")?;
     let body = source.map(read_body).transpose()?;
+    let files = LocalFile::inspect_all(attach)?;
     // Forgejo 15.0.7 has no draft request field. Its default WIP prefix marks the
     // pull request as a draft during the same create request.
     let draft_title = draft.then(|| format!("WIP: {title}"));
     let repo = RepoClient::resolve(common)?;
+    if !files.is_empty() {
+        attachment::preflight(&repo, &files)?;
+    }
     let metadata = super::triage::resolve_metadata(&repo, metadata)?;
     // Forgejo rejects a create request without a base, so resolve the documented
     // default with a read request, including during dry-run.
@@ -591,9 +605,39 @@ fn create(
     };
     let path = repo.path("pulls");
     if common.dry_run {
-        return repo.dry_run(common.json, "POST", &path, &payload);
+        if files.is_empty() {
+            return repo.dry_run(common.json, "POST", &path, &payload);
+        }
+        let create = PlannedRequest {
+            method: "POST",
+            path,
+            body: serde_json::to_value(&payload)
+                .map_err(|error| Error::data(format!("could not encode request: {error}")))?,
+        };
+        let plan = attachment::plan_after_create(
+            &repo,
+            create,
+            "issues/{number}",
+            "pulls/{number}",
+            body.as_deref().unwrap_or_default(),
+            &files,
+        );
+        return super::triage::dry_run_plan(&repo, common.json, &plan);
     }
-    let value: PullResponse = repo.write("POST", &path, &payload, "pull request")?;
+    let mut value: PullResponse = repo.write("POST", &path, &payload, "pull request")?;
+    if !files.is_empty() {
+        let number = value.number;
+        value = attachment::attach_after_create(
+            &repo,
+            &format!("pull request #{number}"),
+            Some(&value.html_url),
+            &format!("issues/{number}"),
+            &format!("pulls/{number}"),
+            body.as_deref().unwrap_or_default(),
+            &files,
+            "pull request",
+        )?;
+    }
     let url = value.html_url.clone();
     Ok(render_one(common.json, value)?.plain_created_url(common.json, &url))
 }
@@ -867,16 +911,59 @@ fn collect_statuses(repo: &RepoClient, base: &str) -> Result<CombinedStatus, Err
     })
 }
 
-fn comment(common: &Args, number: u64, source: &BodySource) -> Result<Outcome, Error> {
+fn comment(
+    common: &Args,
+    number: u64,
+    source: &BodySource,
+    attach: &[OsString],
+) -> Result<Outcome, Error> {
     reject_yes(common, "pr comment")?;
     let body = read_body(source)?;
+    let files = LocalFile::inspect_all(attach)?;
     let payload = CommentBody { body: &body };
     let repo = RepoClient::resolve(common)?;
+    if !files.is_empty() {
+        attachment::preflight(&repo, &files)?;
+    }
     let path = repo.path(&format!("issues/{number}/comments"));
     if common.dry_run {
-        return repo.dry_run(common.json, "POST", &path, &payload);
+        if files.is_empty() {
+            return repo.dry_run(common.json, "POST", &path, &payload);
+        }
+        let create = PlannedRequest {
+            method: "POST",
+            path,
+            body: serde_json::json!(payload),
+        };
+        let plan = attachment::plan_after_create(
+            &repo,
+            create,
+            "issues/comments/{id}",
+            "issues/comments/{id}",
+            &body,
+            &files,
+        );
+        return super::triage::dry_run_plan(&repo, common.json, &plan);
     }
-    let response: CommentResponse = repo.write("POST", &path, &payload, "pull request comment")?;
+    let mut response: CommentResponse =
+        repo.write("POST", &path, &payload, "pull request comment")?;
+    if !files.is_empty() {
+        let id = response.id.ok_or_else(|| {
+            Error::data(format!(
+                "Forgejo returned a comment on #{number} without an ID, so its files were not attached"
+            ))
+        })?;
+        response = attachment::attach_after_create(
+            &repo,
+            &format!("comment {id} on #{number}"),
+            response.html_url.as_deref(),
+            &format!("issues/comments/{id}"),
+            &format!("issues/comments/{id}"),
+            &body,
+            &files,
+            "pull request comment",
+        )?;
+    }
     if common.json {
         return Outcome::json(
             &serde_json::json!({"kind":"result","action":"pr.comment","ok":true,"number":number,"html_url":response.html_url,"id":response.id}),

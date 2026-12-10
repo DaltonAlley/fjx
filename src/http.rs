@@ -200,6 +200,7 @@ impl Client {
         content_length: u64,
         reader: impl Read + Send + 'static,
     ) -> Result<Response, Error> {
+        checkpoint()?;
         let url = self.host.api_url(relative);
         let result = self
             .request(method, &url)

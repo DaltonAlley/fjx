@@ -1,8 +1,10 @@
+use std::ffi::OsString;
 use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
 
-use super::triage;
+use super::attachment::{self, LocalFile};
+use super::triage::{self, PlannedRequest};
 use crate::args::{Args, IssueArgs, MetadataArgs};
 use crate::error::Error;
 use crate::output::{Outcome, plain_field};
@@ -122,6 +124,10 @@ struct ResultRecord {
     html_url: Option<String>,
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "dispatch keeps issue command routes together"
+)]
 pub(crate) fn run(common: &Args, args: &IssueArgs) -> Result<Outcome, Error> {
     match args {
         IssueArgs::List {
@@ -185,7 +191,15 @@ pub(crate) fn run(common: &Args, args: &IssueArgs) -> Result<Outcome, Error> {
             body,
             metadata,
             board,
-        } => create(common, title, body.as_ref(), metadata, board.as_ref()),
+            attach,
+        } => create(
+            common,
+            title,
+            body.as_ref(),
+            metadata,
+            board.as_ref(),
+            attach,
+        ),
         IssueArgs::Comments { number, paging } => {
             reject_read_flags(common, "issue comments")?;
             let repo = RepoClient::resolve(common)?;
@@ -207,7 +221,12 @@ pub(crate) fn run(common: &Args, args: &IssueArgs) -> Result<Outcome, Error> {
             triage::execute_plan(&repo, &plan)?;
             result(common.json, "issue.edit", *number, None)
         }
-        IssueArgs::Comment { number, body } => comment(common, *number, body),
+        IssueArgs::Comment {
+            number,
+            body,
+            attach,
+        } => comment(common, *number, body, attach),
+        IssueArgs::Attach(attach) => attachment::run(common, "issue attach", attach),
         IssueArgs::Close { number } => edit_state(common, *number, "closed"),
         IssueArgs::Reopen { number } => edit_state(common, *number, "open"),
     }
@@ -219,10 +238,15 @@ fn create(
     source: Option<&crate::args::BodySource>,
     metadata: &MetadataArgs,
     board: Option<&crate::args::BoardSelector>,
+    attach: &[OsString],
 ) -> Result<Outcome, Error> {
     reject_yes(common, "issue create")?;
     let body = source.map(read_body).transpose()?;
+    let files = LocalFile::inspect_all(attach)?;
     let repo = RepoClient::resolve(common)?;
+    if !files.is_empty() {
+        attachment::preflight(&repo, &files)?;
+    }
     let mut payload = triage::resolve_metadata(&repo, metadata)?;
     if let Some(board) = board {
         // Resolving first keeps a forge without boards from creating the
@@ -230,28 +254,100 @@ fn create(
         payload["projects"] = json!([super::board::resolve_id(&repo, board)?]);
     }
     payload["title"] = json!(title);
-    if let Some(body) = body {
+    if let Some(body) = &body {
         payload["body"] = json!(body);
     }
+    let body = body.unwrap_or_default();
     let path = repo.path("issues");
     if common.dry_run {
-        return repo.dry_run(common.json, "POST", &path, &payload);
+        if files.is_empty() {
+            return repo.dry_run(common.json, "POST", &path, &payload);
+        }
+        let create = PlannedRequest {
+            method: "POST",
+            path,
+            body: payload,
+        };
+        let plan = attachment::plan_after_create(
+            &repo,
+            create,
+            "issues/{number}",
+            "issues/{number}",
+            &body,
+            &files,
+        );
+        return triage::dry_run_plan(&repo, common.json, &plan);
     }
-    let value: IssueResponse = repo.write("POST", &path, &payload, "issue")?;
+    let mut value: IssueResponse = repo.write("POST", &path, &payload, "issue")?;
+    if !files.is_empty() {
+        let number = value.number;
+        value = attachment::attach_after_create(
+            &repo,
+            &format!("issue #{number}"),
+            Some(&value.html_url),
+            &format!("issues/{number}"),
+            &format!("issues/{number}"),
+            &body,
+            &files,
+            "issue",
+        )?;
+    }
     let url = value.html_url.clone();
     Ok(render_one(common.json, value)?.plain_created_url(common.json, &url))
 }
 
-fn comment(common: &Args, number: u64, source: &crate::args::BodySource) -> Result<Outcome, Error> {
+fn comment(
+    common: &Args,
+    number: u64,
+    source: &crate::args::BodySource,
+    attach: &[OsString],
+) -> Result<Outcome, Error> {
     reject_yes(common, "issue comment")?;
     let body = read_body(source)?;
+    let files = LocalFile::inspect_all(attach)?;
     let payload = CommentBody { body: &body };
     let repo = RepoClient::resolve(common)?;
+    if !files.is_empty() {
+        attachment::preflight(&repo, &files)?;
+    }
     let path = repo.path(&format!("issues/{number}/comments"));
     if common.dry_run {
-        return repo.dry_run(common.json, "POST", &path, &payload);
+        if files.is_empty() {
+            return repo.dry_run(common.json, "POST", &path, &payload);
+        }
+        let create = PlannedRequest {
+            method: "POST",
+            path,
+            body: json!(payload),
+        };
+        let plan = attachment::plan_after_create(
+            &repo,
+            create,
+            "issues/comments/{id}",
+            "issues/comments/{id}",
+            &body,
+            &files,
+        );
+        return triage::dry_run_plan(&repo, common.json, &plan);
     }
-    let response: CommentResponse = repo.write("POST", &path, &payload, "issue comment")?;
+    let mut response: CommentResponse = repo.write("POST", &path, &payload, "issue comment")?;
+    if !files.is_empty() {
+        let id = response.id.ok_or_else(|| {
+            Error::data(format!(
+                "Forgejo returned a comment on #{number} without an ID, so its files were not attached"
+            ))
+        })?;
+        response = attachment::attach_after_create(
+            &repo,
+            &format!("comment {id} on #{number}"),
+            response.html_url.as_deref(),
+            &format!("issues/comments/{id}"),
+            &format!("issues/comments/{id}"),
+            &body,
+            &files,
+            "issue comment",
+        )?;
+    }
     if common.json {
         Outcome::json(
             &json!({"kind":"result", "action":"issue.comment", "ok":true, "number":number, "id":response.id, "html_url":response.html_url}),

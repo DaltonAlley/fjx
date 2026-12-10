@@ -8,6 +8,7 @@ use crate::args::{Args, BodySource, PageArgs, ReleaseArgs};
 use crate::error::Error;
 use crate::output::{Outcome, plain_field};
 
+use super::attachment::{AttachmentRecord, AttachmentResponse};
 use super::typed::{
     RepoClient, collect_arrays, encode_path, read_body, reject_read_flags, reject_yes,
 };
@@ -71,38 +72,6 @@ struct CreateRelease<'a> {
     draft: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     prerelease: bool,
-}
-
-#[derive(Deserialize)]
-struct AttachmentResponse {
-    id: u64,
-    name: String,
-    size: u64,
-    browser_download_url: String,
-    created_at: String,
-}
-
-#[derive(Serialize)]
-struct AttachmentRecord {
-    kind: &'static str,
-    id: u64,
-    name: String,
-    size: u64,
-    browser_download_url: String,
-    created_at: String,
-}
-
-impl From<AttachmentResponse> for AttachmentRecord {
-    fn from(value: AttachmentResponse) -> Self {
-        Self {
-            kind: "release_asset",
-            id: value.id,
-            name: value.name,
-            size: value.size,
-            browser_download_url: value.browser_download_url,
-            created_at: value.created_at,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -248,7 +217,7 @@ fn upload(
         file,
     )?;
     let asset: AttachmentResponse = super::typed::decode(&response.bytes, "release asset")?;
-    render_asset(common.json, &AttachmentRecord::from(asset))
+    super::attachment::render(common.json, &AttachmentRecord::new("release_asset", asset))
 }
 
 fn render_list(json: bool, values: Vec<ReleaseResponse>) -> Result<Outcome, Error> {
@@ -287,20 +256,6 @@ fn render_one(json: bool, value: ReleaseResponse) -> Result<Outcome, Error> {
             record.draft,
             record.prerelease,
             plain_field(&record.html_url)
-        )))
-    }
-}
-
-fn render_asset(json: bool, asset: &AttachmentRecord) -> Result<Outcome, Error> {
-    if json {
-        Outcome::json(&asset)
-    } else {
-        Ok(Outcome::text(format!(
-            "{}\t{}\t{}\t{}\n",
-            asset.id,
-            plain_field(&asset.name),
-            asset.size,
-            plain_field(&asset.browser_download_url)
         )))
     }
 }

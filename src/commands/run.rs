@@ -228,7 +228,11 @@ impl ActionJobResponse {
     /// so both servers report `success`, `failure`, `skipped` and so on.
     fn state(&self) -> &str {
         match &self.conclusion {
-            Some(conclusion) if self.status.eq_ignore_ascii_case("completed") => conclusion,
+            Some(conclusion)
+                if !conclusion.is_empty() && self.status.eq_ignore_ascii_case("completed") =>
+            {
+                conclusion
+            }
             _ => &self.status,
         }
     }
@@ -258,9 +262,13 @@ fn is_set_time(value: &str) -> bool {
         || value.starts_with("0001-01-01"))
 }
 
-/// The jobs route answers with a bare array on Forgejo and with
+/// The jobs route answers with a bare array on Forgejo and with one page of
 /// `{"jobs": [...], "total_count": N}` on Gitea.
-struct ActionJobList(Vec<ActionJobResponse>);
+struct ActionJobList {
+    jobs: Vec<ActionJobResponse>,
+    /// Gitea only: the number of jobs across every page.
+    total_count: Option<u64>,
+}
 
 impl<'de> Deserialize<'de> for ActionJobList {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -269,25 +277,33 @@ impl<'de> Deserialize<'de> for ActionJobList {
         #[derive(Deserialize)]
         struct Wrapped {
             jobs: Vec<ActionJobResponse>,
+            #[serde(default)]
+            total_count: Option<u64>,
         }
 
         impl<'de> Visitor<'de> for JobsVisitor {
-            type Value = Vec<ActionJobResponse>;
+            type Value = ActionJobList;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter.write_str("a list of jobs or an object with a jobs list")
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
-                Vec::deserialize(SeqAccessDeserializer::new(seq))
+                Vec::deserialize(SeqAccessDeserializer::new(seq)).map(|jobs| ActionJobList {
+                    jobs,
+                    total_count: None,
+                })
             }
 
             fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                Wrapped::deserialize(MapAccessDeserializer::new(map)).map(|value| value.jobs)
+                Wrapped::deserialize(MapAccessDeserializer::new(map)).map(|value| ActionJobList {
+                    jobs: value.jobs,
+                    total_count: value.total_count,
+                })
             }
         }
 
-        deserializer.deserialize_any(JobsVisitor).map(Self)
+        deserializer.deserialize_any(JobsVisitor)
     }
 }
 
@@ -308,11 +324,12 @@ struct JobLogRecord {
 fn logs(common: &Args, id: u64, job: Option<&str>, failed: bool) -> Result<Outcome, Error> {
     reject_read_flags(common, "run logs")?;
     let repo = RepoClient::resolve(common)?;
-    // Read the run first, so a 404 from the jobs route means an old Forgejo.
+    // Read the run first, so a 404 from the jobs route means a server
+    // without the jobs API.
     get_run(&repo, id)?;
     let path = repo.path(&format!("actions/runs/{id}/jobs"));
-    let jobs = match repo.get::<ActionJobList>(&path, "action run jobs") {
-        Ok((jobs, _)) => jobs.0,
+    let first = match repo.get::<ActionJobList>(&path, "action run jobs") {
+        Ok((jobs, _)) => jobs,
         Err(error) if error.http_status() == Some(404) => {
             return Err(Error::data(format!(
                 "{} has no action jobs API: run {id} exists but its jobs route returned HTTP 404. fjx run logs needs Forgejo 16 or newer, or a Gitea with the actions jobs API",
@@ -321,6 +338,7 @@ fn logs(common: &Args, id: u64, job: Option<&str>, failed: bool) -> Result<Outco
         }
         Err(error) => return Err(error),
     };
+    let jobs = remaining_jobs(&repo, id, first)?;
     let mut notes = Vec::new();
     let selected = select_jobs(id, jobs, job, failed, &mut notes)?;
     let mut records = Vec::with_capacity(selected.len());
@@ -359,6 +377,43 @@ fn logs(common: &Args, id: u64, job: Option<&str>, failed: bool) -> Result<Outco
     } else {
         render_logs(&records)
     }
+}
+
+/// Gitea pages the jobs route at its default page size and reports the
+/// full count; read the later pages at that same size. Forgejo sends every
+/// job in one bare array.
+fn remaining_jobs(
+    repo: &RepoClient,
+    id: u64,
+    first: ActionJobList,
+) -> Result<Vec<ActionJobResponse>, Error> {
+    let mut jobs = first.jobs;
+    let Some(total) = first.total_count else {
+        return Ok(jobs);
+    };
+    let total = usize::try_from(total)
+        .map_err(|_| Error::data("action run jobs total does not fit this platform"))?;
+    if total > MAX_ITEMS {
+        return Err(Error::data("action run jobs exceed 1,000 items"));
+    }
+    let mut page: u64 = 2;
+    while jobs.len() < total {
+        let path = repo.path(&format!("actions/runs/{id}/jobs?page={page}"));
+        let (next, _) = repo.get::<ActionJobList>(&path, "action run jobs")?;
+        if next.jobs.is_empty() {
+            return Err(Error::data(format!(
+                "action run jobs page {page} is empty but the run reports {total} jobs"
+            )));
+        }
+        jobs.extend(next.jobs);
+        if jobs.len() > MAX_ITEMS {
+            return Err(Error::data("action run jobs exceed 1,000 items"));
+        }
+        page = page
+            .checked_add(1)
+            .ok_or_else(|| Error::data("page number overflow"))?;
+    }
+    Ok(jobs)
 }
 
 /// `--job` matches an exact name or a numeric job ID; `--failed` keeps
@@ -508,14 +563,14 @@ fn render(json: bool, record: &RunRecord, code: u8) -> Result<Outcome, Error> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionJobList, ActionJobResponse, ActionRunList, ActionRunResponse, RunRecord,
+        ActionJobList, ActionJobResponse, ActionRunList, ActionRunResponse, RunRecord, is_set_time,
         normalize_state, normalize_status,
     };
 
     fn gitea_jobs(fixture: &str) -> Vec<ActionJobResponse> {
         serde_json::from_str::<ActionJobList>(fixture)
             .unwrap_or_else(|error| panic!("{error}"))
-            .0
+            .jobs
     }
 
     fn job_summary(jobs: &[ActionJobResponse]) -> Vec<(u64, &str, bool, Option<u64>)> {
@@ -764,6 +819,51 @@ mod tests {
                 ("completed", None)
             );
         }
+    }
+
+    #[test]
+    fn gitea_unset_times_in_any_zone_mean_the_job_did_not_run() {
+        for unset in [
+            "",
+            "1970-01-01T00:00:00Z",
+            "1969-12-31T19:00:00-05:00",
+            "1970-01-01T05:30:00+05:30",
+            "0001-01-01T00:00:00Z",
+        ] {
+            assert!(!is_set_time(unset), "{unset}");
+        }
+        assert!(is_set_time("2026-12-12T21:22:49Z"));
+        let queued: ActionJobResponse = serde_json::from_str(
+            r#"{"id":1,"name":"build","status":"queued","conclusion":null,
+                "started_at":"1970-01-01T00:00:00Z","run_attempt":2}"#,
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            (queued.state(), queued.ran(), queued.attempt()),
+            ("queued", false, Some(2))
+        );
+    }
+
+    #[test]
+    fn a_completed_job_with_an_empty_conclusion_keeps_its_status() {
+        let job: ActionJobResponse =
+            serde_json::from_str(r#"{"id":1,"name":"build","status":"completed","conclusion":""}"#)
+                .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(job.state(), "completed");
+    }
+
+    #[test]
+    fn the_job_list_keeps_the_gitea_total() {
+        let wrapped = serde_json::from_str::<ActionJobList>(include_str!(
+            "../../tests/fixtures/gitea-28.4.0/action-run-jobs.json"
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(wrapped.total_count, Some(4));
+        let bare = serde_json::from_str::<ActionJobList>(include_str!(
+            "../../tests/fixtures/forgejo-17.0.2/action-run-jobs.json"
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(bare.total_count, None);
     }
 
     #[test]

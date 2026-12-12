@@ -1171,6 +1171,10 @@ fn gitea_action_runs_list_and_watch_use_the_conclusion() {
         let record: serde_json::Value =
             serde_json::from_slice(&watched.stdout).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(record["status"], "completed");
+        assert_eq!(
+            record["conclusion"],
+            if code == 0 { "success" } else { "failure" }
+        );
         assert_eq!(record["name"], "Run 10498");
         assert_eq!(
             record["head_sha"],

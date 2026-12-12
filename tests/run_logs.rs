@@ -1,4 +1,4 @@
-//! `fjx run logs` against canned Forgejo 17 responses.
+//! `fjx run logs` against canned Forgejo 17 and Gitea 28.4.0 responses.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -17,6 +17,8 @@ static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUN: &str = include_str!("fixtures/forgejo-15.0.7/action-run.json");
 const JOBS: &str = include_str!("fixtures/forgejo-17.0.2/action-run-jobs.json");
 const LOG: &str = include_str!("fixtures/forgejo-17.0.2/action-job-log.txt");
+const GITEA_RUN: &str = include_str!("fixtures/gitea-28.4.0/action-run.json");
+const GITEA_JOBS: &str = include_str!("fixtures/gitea-28.4.0/action-run-jobs.json");
 
 /// Answers requests in order; a request past the last reply gets HTTP 500.
 struct Mock {
@@ -422,7 +424,8 @@ fn help_and_schema_describe_run_logs() {
         "Usage: fjx run logs ID",
         "--job NAME|ID",
         "--failed",
-        "Forgejo 16 or newer",
+        "Forgejo 16 or newer, or Gitea (checked with 28.4.0)",
+        "conclusion failure",
         "Output fields: kind, run_id, job_id, name, status, attempt, html_url, log",
     ] {
         assert!(help.contains(part), "{part}: {help}");
@@ -445,4 +448,179 @@ fn help_and_schema_describe_run_logs() {
             .as_array()
             .is_some_and(|groups| groups.contains(&serde_json::json!(["--job", "--failed"])))
     );
+}
+
+#[test]
+fn gitea_jobs_object_prints_each_conclusion_and_log() {
+    let mock = Mock::new(vec![
+        json(GITEA_RUN),
+        json(GITEA_JOBS),
+        text("lint\n"),
+        text("test\n"),
+        text("check\n"),
+        text("package\n"),
+    ]);
+    let output = mock.run(&["run", "logs", "10498"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "==> lint (job 139095, failure)\nlint\n==> test (job 139096, failure)\ntest\n==> check (job 139097, success)\ncheck\n==> package (job 139098, failure)\npackage\n"
+    );
+    assert!(output.stderr.is_empty(), "{}", stderr(&output));
+    assert_eq!(
+        mock.finish(),
+        [
+            get("actions/runs/10498"),
+            get("actions/runs/10498/jobs"),
+            get("actions/jobs/139095/logs"),
+            get("actions/jobs/139096/logs"),
+            get("actions/jobs/139097/logs"),
+            get("actions/jobs/139098/logs"),
+        ]
+    );
+}
+
+#[test]
+fn gitea_failed_matches_the_failure_conclusion() {
+    let mock = Mock::new(vec![
+        json(GITEA_RUN),
+        json(GITEA_JOBS),
+        text("a\n"),
+        text("b\n"),
+        text("c\n"),
+    ]);
+    let output = mock.run(&["run", "logs", "10498", "--failed", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let value: Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        value[0],
+        serde_json::json!({
+            "kind": "job_log",
+            "run_id": 10498,
+            "job_id": 139_095,
+            "name": "lint",
+            "status": "failure",
+            "attempt": 1,
+            "html_url": "https://gitea.example/owner/project/actions/runs/10498/jobs/139095",
+            "log": "a\n",
+        })
+    );
+    let ids: Vec<_> = value
+        .as_array()
+        .map(|jobs| jobs.iter().map(|job| job["job_id"].clone()).collect())
+        .unwrap_or_default();
+    assert_eq!(ids, [139_095, 139_096, 139_098]);
+    assert_eq!(
+        mock.finish()[2..],
+        [
+            get("actions/jobs/139095/logs"),
+            get("actions/jobs/139096/logs"),
+            get("actions/jobs/139098/logs"),
+        ]
+    );
+}
+
+#[test]
+fn gitea_jobs_that_never_started_have_no_log() {
+    for (fixture, header) in [
+        (
+            include_str!("fixtures/gitea-28.4.0/action-run-jobs-cancelled.json"),
+            "==> release (job 139472, cancelled): no log\n",
+        ),
+        (
+            include_str!("fixtures/gitea-28.4.0/action-run-jobs-skipped.json"),
+            "==> mirror (job 139656, skipped): no log\n",
+        ),
+    ] {
+        let mock = Mock::new(vec![json(GITEA_RUN), json(fixture)]);
+        let output = mock.run(&["run", "logs", "10498"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), header);
+        // started_at is the Unix epoch: no log request is sent.
+        assert_eq!(mock.finish().len(), 2);
+    }
+}
+
+#[test]
+fn gitea_in_progress_job_prints_its_partial_log_with_a_note() {
+    let running = include_str!("fixtures/gitea-28.4.0/action-run-jobs-running.json");
+    let mock = Mock::new(vec![json(GITEA_RUN), json(running), text("partial\n")]);
+    let output = mock.run(&["run", "logs", "10498", "--job", "test"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "==> test (job 139640, in_progress)\npartial\n"
+    );
+    assert_eq!(
+        stderr(&output),
+        "fjx: job 139640 (test) is still running; its log is partial\n"
+    );
+    assert_eq!(mock.finish().last(), Some(&get("actions/jobs/139640/logs")));
+}
+
+#[test]
+fn gitea_jobs_on_later_pages_are_read_too() {
+    // Two jobs per page, as Gitea pages at its default size.
+    let jobs: Value = serde_json::from_str(GITEA_JOBS).unwrap_or_else(|error| panic!("{error}"));
+    let page = |range: std::ops::Range<usize>| {
+        serde_json::json!({ "jobs": jobs["jobs"].as_array().map(|all| all[range].to_vec()), "total_count": 4 })
+            .to_string()
+    };
+    let mock = Mock::new(vec![
+        json(GITEA_RUN),
+        json(&page(0..2)),
+        json(&page(2..4)),
+        text("a\n"),
+        text("b\n"),
+        text("c\n"),
+    ]);
+    let output = mock.run(&["run", "logs", "10498", "--failed"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "==> lint (job 139095, failure)\na\n==> test (job 139096, failure)\nb\n==> package (job 139098, failure)\nc\n"
+    );
+    assert_eq!(
+        mock.finish()[..3],
+        [
+            get("actions/runs/10498"),
+            get("actions/runs/10498/jobs"),
+            get("actions/runs/10498/jobs?page=2"),
+        ]
+    );
+}
+
+#[test]
+fn gitea_jobs_short_of_their_total_are_a_data_error() {
+    let short = r#"{"jobs":[],"total_count":4}"#;
+    let mock = Mock::new(vec![
+        json(GITEA_RUN),
+        json(
+            GITEA_JOBS
+                .replace("\"total_count\": 4", "\"total_count\": 5")
+                .as_str(),
+        ),
+        json(short),
+    ]);
+    let output = mock.run(&["run", "logs", "10498"]);
+    assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr(&output).contains("page 2 is empty but the run reports 5 jobs"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(mock.finish().len(), 3);
+}
+
+#[test]
+fn gitea_failed_without_a_failed_job_prints_a_note() {
+    let running = include_str!("fixtures/gitea-28.4.0/action-run-jobs-running.json");
+    let mock = Mock::new(vec![json(GITEA_RUN), json(running)]);
+    let output = mock.run(&["run", "logs", "10498", "--failed"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+    assert_eq!(stderr(&output), "fjx: run 10498 has no failed job\n");
+    assert_eq!(mock.finish().len(), 2);
 }

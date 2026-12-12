@@ -194,7 +194,7 @@ const BOARD_FLAG: &str =
     "--board TITLE | --board-id ID (default: the repository's only open board)";
 const CREATED_URL: &str = "plain output after a successful create is only the new URL on one line; --json keeps the full record";
 const API_INCLUDE: &str = "--include writes each response's status line and headers to stderr as it arrives, then a blank line, including for HTTP errors and for every page with --paginate; names are lowercase, values use the plain-output encoding, Set-Cookie is dropped; --include is not valid with --dry-run";
-const RUN_LOGS: &str = "needs Forgejo 16 or newer; ID is the global run ID from run list; plain output is one `==> NAME (job ID, STATUS)` header line per job, then its raw log; a job that did not run has no log (`: no log` on its header, null in JSON); a running job's log is partial and a note goes to stderr; exits 0 when the logs print, also for a failed run";
+const RUN_LOGS: &str = "needs Forgejo 16 or newer, or Gitea (checked with 28.4.0); ID is the global run ID from run list; plain output is one `==> NAME (job ID, STATUS)` header line per job, then its raw log; on Gitea STATUS is the conclusion once a job has completed; a job that did not run has no log (`: no log` on its header, null in JSON); a running job's log is partial and a note goes to stderr; exits 0 when the logs print, also for a failed run";
 const PAGING: &str = "--page N (default 1), --all, --limit N (default 30)";
 const BODY: &str = "--body TEXT | --body-file PATH|-";
 const ATTACH: &str = "--attach PATH (repeatable; uploads the file and links it in the body)";
@@ -1166,7 +1166,7 @@ static COMMANDS: &[CommandMeta] = &[
         "run logs",
         "fjx run logs ID",
         [
-            "--job NAME|ID (one job; repeated names print every match), --failed (only jobs with status failure)"
+            "--job NAME|ID (one job; repeated names print every match), --failed (only jobs with status failure, or Gitea conclusion failure)"
         ],
         "fjx run logs 42 --failed",
         &[

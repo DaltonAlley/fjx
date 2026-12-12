@@ -1137,6 +1137,57 @@ fn action_run_list_and_watch_emit_only_final_records() {
 }
 
 #[test]
+fn gitea_action_runs_list_and_watch_use_the_conclusion() {
+    let root = temp_dir("typed-gitea-runs");
+    let config = root.join("hosts.json");
+    let list = include_str!("fixtures/gitea-28.4.0/action-runs.json");
+    let (host, server) = serve(vec![json_response("200 OK", list, "")]);
+    let listed = run_with_context(&["run", "list", "-R", "dalton/monolith"], &host, &config);
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&listed.stdout),
+        "10579\tin_progress\t\tRun 10579\thttps://gitea.example/owner/project/actions/runs/10579\n\
+         10498\tcompleted\tfailure\tRun 10498\thttps://gitea.example/owner/project/actions/runs/10498\n\
+         10539\tcompleted\tcancelled\tRun 10539\thttps://gitea.example/owner/project/actions/runs/10539\n\
+         10587\tcompleted\tskipped\tRun 10587\thttps://gitea.example/owner/project/actions/runs/10587\n"
+    );
+    server.join().unwrap_or_else(|_| panic!("server panicked"));
+
+    // A finished Gitea run ends the watch on the first poll.
+    let failed = include_str!("fixtures/gitea-28.4.0/action-run.json");
+    let succeeded = failed.replace("\"conclusion\": \"failure\"", "\"conclusion\": \"success\"");
+    for (body, code) in [(failed, 1), (succeeded.as_str(), 0)] {
+        let (host, server) = serve(vec![json_response("200 OK", body, "")]);
+        let watched = run_with_context(
+            &["run", "watch", "10498", "--json", "-R", "dalton/monolith"],
+            &host,
+            &config,
+        );
+        assert_eq!(watched.status.code(), Some(code));
+        let record: serde_json::Value =
+            serde_json::from_slice(&watched.stdout).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(record["status"], "completed");
+        assert_eq!(
+            record["conclusion"],
+            if code == 0 { "success" } else { "failure" }
+        );
+        assert_eq!(record["name"], "Run 10498");
+        assert_eq!(
+            record["head_sha"],
+            "0000000000000000000000000000000000010498"
+        );
+        assert_eq!(record["created_at"], "2026-12-12T10:31:48-05:00");
+        let requests = server.join().unwrap_or_else(|_| panic!("server panicked"));
+        assert_eq!(requests.len(), 1);
+    }
+    fs::remove_dir_all(root).unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
 fn action_watch_timeout_and_poll_error_keep_stdout_empty() {
     let root = temp_dir("typed-watch-fail");
     let config = root.join("hosts.json");

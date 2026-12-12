@@ -1,0 +1,26 @@
+{
+  "jobs": [
+    {
+      "completed_at": "1970-01-01T00:00:00Z",
+      "conclusion": "skipped",
+      "created_at": "2026-12-12T21:23:34Z",
+      "head_branch": "main",
+      "head_sha": "0000000000000000000000000000000000010587",
+      "html_url": "https://gitea.example/owner/project/actions/runs/10587/jobs/139656",
+      "id": 139656,
+      "labels": [
+        "linux"
+      ],
+      "name": "mirror",
+      "run_attempt": 1,
+      "run_id": 10587,
+      "run_url": "https://gitea.example/api/v1/repos/owner/project/actions/runs/10587",
+      "runner_id": 0,
+      "started_at": "1970-01-01T00:00:00Z",
+      "status": "completed",
+      "steps": [],
+      "url": "https://gitea.example/api/v1/repos/owner/project/actions/jobs/139656"
+    }
+  ],
+  "total_count": 1
+}

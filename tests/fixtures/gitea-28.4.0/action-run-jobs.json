@@ -1,0 +1,205 @@
+{
+  "jobs": [
+    {
+      "completed_at": "2026-12-12T15:37:44Z",
+      "conclusion": "failure",
+      "created_at": "2026-12-12T15:31:48Z",
+      "head_sha": "0000000000000000000000000000000000010498",
+      "html_url": "https://gitea.example/owner/project/actions/runs/10498/jobs/139095",
+      "id": 139095,
+      "labels": [
+        "linux"
+      ],
+      "name": "lint",
+      "run_attempt": 1,
+      "run_id": 10498,
+      "run_url": "https://gitea.example/api/v1/repos/owner/project/actions/runs/10498",
+      "runner_id": 2,
+      "runner_name": "runner-2",
+      "started_at": "2026-12-12T15:36:19Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-12T15:36:21Z",
+          "conclusion": "success",
+          "name": "Step 0",
+          "number": 0,
+          "started_at": "2026-12-12T15:36:19Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:36:28Z",
+          "conclusion": "success",
+          "name": "Step 1",
+          "number": 1,
+          "started_at": "2026-12-12T15:36:21Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:37:44Z",
+          "conclusion": "failure",
+          "name": "Step 2",
+          "number": 2,
+          "started_at": "2026-12-12T15:36:28Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:37:44Z",
+          "conclusion": "skipped",
+          "name": "Step 3",
+          "number": 3,
+          "started_at": "2026-12-12T15:37:44Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://gitea.example/api/v1/repos/owner/project/actions/jobs/139095"
+    },
+    {
+      "completed_at": "2026-12-12T15:40:36Z",
+      "conclusion": "failure",
+      "created_at": "2026-12-12T15:31:48Z",
+      "head_sha": "0000000000000000000000000000000000010498",
+      "html_url": "https://gitea.example/owner/project/actions/runs/10498/jobs/139096",
+      "id": 139096,
+      "labels": [
+        "linux"
+      ],
+      "name": "test",
+      "run_attempt": 1,
+      "run_id": 10498,
+      "run_url": "https://gitea.example/api/v1/repos/owner/project/actions/runs/10498",
+      "runner_id": 2,
+      "runner_name": "runner-2",
+      "started_at": "2026-12-12T15:37:44Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-12T15:37:45Z",
+          "conclusion": "success",
+          "name": "Step 0",
+          "number": 0,
+          "started_at": "2026-12-12T15:37:44Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:40:35Z",
+          "conclusion": "failure",
+          "name": "Step 1",
+          "number": 1,
+          "started_at": "2026-12-12T15:37:45Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:40:35Z",
+          "conclusion": "skipped",
+          "name": "Step 2",
+          "number": 2,
+          "started_at": "2026-12-12T15:40:35Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://gitea.example/api/v1/repos/owner/project/actions/jobs/139096"
+    },
+    {
+      "completed_at": "2026-12-12T15:40:21Z",
+      "conclusion": "success",
+      "created_at": "2026-12-12T15:31:48Z",
+      "head_sha": "0000000000000000000000000000000000010498",
+      "html_url": "https://gitea.example/owner/project/actions/runs/10498/jobs/139097",
+      "id": 139097,
+      "labels": [
+        "linux"
+      ],
+      "name": "check",
+      "run_attempt": 1,
+      "run_id": 10498,
+      "run_url": "https://gitea.example/api/v1/repos/owner/project/actions/runs/10498",
+      "runner_id": 3,
+      "runner_name": "runner-3",
+      "started_at": "2026-12-12T15:39:38Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-12T15:39:40Z",
+          "conclusion": "success",
+          "name": "Step 0",
+          "number": 0,
+          "started_at": "2026-12-12T15:39:39Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:39:48Z",
+          "conclusion": "success",
+          "name": "Step 1",
+          "number": 1,
+          "started_at": "2026-12-12T15:39:40Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:39:50Z",
+          "conclusion": "success",
+          "name": "Step 2",
+          "number": 2,
+          "started_at": "2026-12-12T15:39:48Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:40:02Z",
+          "conclusion": "success",
+          "name": "Step 3",
+          "number": 3,
+          "started_at": "2026-12-12T15:39:50Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:40:21Z",
+          "conclusion": "success",
+          "name": "Step 4",
+          "number": 4,
+          "started_at": "2026-12-12T15:40:02Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://gitea.example/api/v1/repos/owner/project/actions/jobs/139097"
+    },
+    {
+      "completed_at": "2026-12-12T15:41:14Z",
+      "conclusion": "failure",
+      "created_at": "2026-12-12T15:31:48Z",
+      "head_sha": "0000000000000000000000000000000000010498",
+      "html_url": "https://gitea.example/owner/project/actions/runs/10498/jobs/139098",
+      "id": 139098,
+      "labels": [
+        "linux"
+      ],
+      "name": "package",
+      "run_attempt": 1,
+      "run_id": 10498,
+      "run_url": "https://gitea.example/api/v1/repos/owner/project/actions/runs/10498",
+      "runner_id": 3,
+      "runner_name": "runner-3",
+      "started_at": "2026-12-12T15:40:21Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-12T15:40:23Z",
+          "conclusion": "success",
+          "name": "Step 0",
+          "number": 0,
+          "started_at": "2026-12-12T15:40:21Z",
+          "status": "completed"
+        },
+        {
+          "completed_at": "2026-12-12T15:41:14Z",
+          "conclusion": "failure",
+          "name": "Step 1",
+          "number": 1,
+          "started_at": "2026-12-12T15:40:23Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://gitea.example/api/v1/repos/owner/project/actions/jobs/139098"
+    }
+  ],
+  "total_count": 4
+}

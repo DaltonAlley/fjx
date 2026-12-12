@@ -94,7 +94,8 @@ cargo build --locked --release
 ## Quick start
 
 fjx is tested against Forgejo 15.0.7 and 17.0 API data. `fjx run logs` needs
-Forgejo 16 or newer. Board commands need Gitea (checked with 28.2.0).
+Forgejo 16 or newer. The `fjx run` commands also work on Gitea (checked with
+28.4.0). Board commands need Gitea (checked with 28.2.0).
 
 Log in once. This opens the browser. A standard Forgejo or Gitea server needs
 no app registration.
